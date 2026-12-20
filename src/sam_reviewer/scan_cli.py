@@ -36,7 +36,7 @@ def _list_files(paths: list[str]) -> list[tuple[str, str]]:
         root = _git_root(start)
         base = root or os.getcwd()
 
-        def rel(full: str) -> str:
+        def rel(full: str, base: str = base) -> str:
             return os.path.relpath(os.path.abspath(full), base).replace(os.sep, "/")
 
         if os.path.isfile(p):

@@ -1,5 +1,4 @@
 import httpx
-import pytest
 
 from sam_reviewer.diff import FilePatch, parse_hunks
 from sam_reviewer.security import deps

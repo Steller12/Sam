@@ -10,6 +10,7 @@ On every pull request Sam:
 - **Reviews the diff line by line**: inline comments with a severity (critical, major, minor, nitpick), a category (bug, security, performance, testing and so on) and, where it can, a one-click ```` ```suggestion ```` fix.
 - **Reviews only what's new on each push**: after the first review, Sam looks at the commits pushed since its last review and doesn't repeat comments it has already made.
 - **Catches leaked secrets**: AWS keys, GitHub and Slack tokens, API keys, private keys and database URLs with passwords in added lines are flagged as critical, with the value masked.
+- **Reviews like an attacker**: about 60 security rules (injection, unsafe deserialization, SSRF, weak crypto, risky GitHub Actions, containers, cloud settings) and dependency checks (look-alike package names, install scripts, known vulnerabilities) run on every change at no model cost, and the model checks the rest with an attacker's checklist. See [security](docs/security.md).
 - **Answers questions**: mention `@sam` in a comment, or reply to one of Sam's review comments, and it answers with the diff in view.
 - **Follows your team's rules**: a `.sam.yaml` file sets the tone, strictness, which paths to review and extra instructions per path. Sam also reads `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md` and similar guideline files.
 
@@ -58,6 +59,8 @@ git diff main | sam review --diff-file -
 ```
 
 `sam review --format json` gives machine-readable output for scripts and pre-push hooks.
+
+`sam scan` runs only the security checks, with no model and no cost: `sam scan --staged` before a commit, or `sam scan --all .` for a whole repository.
 
 ## Configuration
 
