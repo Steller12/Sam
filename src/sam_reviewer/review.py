@@ -14,6 +14,7 @@ from .diff import FilePatch
 from .filters import instructions_for, is_path_included
 from .llm.base import LLMError, LLMProvider
 from .secrets_scan import scan
+from .security import Hit, run_security_scan
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +105,36 @@ class ReviewResult:
         return any(f.severity == "critical" for f in self.all_findings)
 
 
+def hit_to_finding(h: Hit, also: list[int] | None = None) -> Finding:
+    """Turn a scanner hit into a review comment."""
+    parts = [h.rule.risk]
+    if h.note:
+        parts.append(h.note)
+    if also:
+        parts.append("The same pattern is also on line" + ("s " if len(also) > 1 else " ") + ", ".join(map(str, also)) + ".")
+    body = " ".join(parts) + f"\n\n**Fix:** {h.rule.fix}"
+    if h.rule.reference:
+        body += f"\n\n<sub>{h.rule.reference} · rule `{h.rule.id}`</sub>"
+    return Finding(
+        path=h.path,
+        start_line=h.line,
+        end_line=h.line,
+        severity=h.severity,
+        category="security",
+        title=h.rule.title,
+        body=body,
+        source="security-scan",
+    )
+
+
+def _covers(model: Finding, rule: Finding) -> bool:
+    return (
+        model.path == rule.path
+        and model.category == "security"
+        and model.start_line - 1 <= rule.end_line <= model.end_line + 1
+    )
+
+
 def _norm_path(p: str) -> str:
     p = p.strip().strip("`")
     while p.startswith("./"):
@@ -116,6 +147,8 @@ class Reviewer:
         self.config = config
         self.llm = llm
         self.guidelines = guidelines
+        self._leads: dict[str, list[Hit]] = {}
+        self._reported: dict[str, list[Hit]] = {}
 
     # ------------------------------------------------------------------ files
     def select_files(self, files: list[FilePatch]) -> tuple[list[FilePatch], list[tuple[str, str]]]:
@@ -194,8 +227,29 @@ class Reviewer:
             more = f" (and {len(others) - 100} more)" if len(others) > 100 else ""
             parts.append("Other files changed in this pull request (reviewed separately): " + ", ".join(shown) + more)
         parts.append(prompts.wrap("diff", "\n\n".join(fp.annotated() for fp in batch)))
+        leads = self._leads_block(batch)
+        if leads:
+            parts.append(leads)
         parts.append("Review the diff above and return your findings.")
         return "\n\n".join(parts)
+
+    def _leads_block(self, batch: list[FilePatch]) -> str:
+        lines: list[str] = []
+        for fp in batch:
+            for h in self._leads.get(fp.path, []):
+                extra = f" {h.note}" if h.note else ""
+                lines.append(f"- {fp.path}:{h.line} [{h.rule.id}, {h.rule.cwe}] {h.rule.title}.{extra} Line: {h.text[:200]}")
+        reported = [
+            f"- {fp.path}:{h.line} {h.rule.title}" for fp in batch for h in self._reported.get(fp.path, [])
+        ]
+        if not lines and not reported:
+            return ""
+        text = ""
+        if lines:
+            text += "Leads to verify (report only the real ones):\n" + "\n".join(lines[:60])
+        if reported:
+            text += ("\n\n" if text else "") + "Already reported by the scanner:\n" + "\n".join(reported[:60])
+        return prompts.wrap("scanner_leads", text)
 
     def _summary_prompt(self, pr: PRInfo, files: list[FilePatch]) -> str:
         limit = self.config.reviews["summary_chars"]
@@ -324,6 +378,32 @@ class Reviewer:
                     )
                 )
 
+        rule_findings: list[Finding] = []
+        r = self.config.reviews
+        if do_review and selected and (r["security_scan"] or r["dependency_check"]):
+            have_model = self.llm is not None
+            sec = run_security_scan(
+                selected,
+                code_rules=r["security_scan"],
+                dependencies=r["dependency_check"],
+                advisory_lookup=r["advisory_lookup"],
+                disabled_rules=r["disabled_security_rules"],
+            ignore_paths=r["security_ignore_paths"],
+            )
+            result.errors.extend(sec.problems)
+            self._leads, self._reported = {}, {}
+            groups: dict[tuple[str, str], list[Hit]] = {}
+            for h in sec.direct(have_model):
+                self._reported.setdefault(h.path, []).append(h)
+                groups.setdefault((h.path, h.rule.id), []).append(h)
+            for hits in groups.values():
+                hits.sort(key=lambda h: (severity_rank(h.severity), h.line))
+                # One comment per rule and file (the fingerprint is per title), listing the other lines.
+                rule_findings.append(hit_to_finding(hits[0], also=[h.line for h in hits[1:]]))
+            for h in sec.leads(have_model):
+                self._leads.setdefault(h.path, []).append(h)
+
+        model_inline: list[Finding] = []
         if do_review and selected and self.llm is not None:
             batches = self.make_batches(selected)
             all_paths = [fp.path for fp in selected]
@@ -341,11 +421,17 @@ class Reviewer:
             workers = min(MAX_PARALLEL_BATCHES, len(batches))
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 for inline, outside, sums, err in pool.map(run, batches):
-                    findings_inline.extend(inline)
+                    model_inline.extend(inline)
                     findings_outside.extend(outside)
                     result.file_summaries.update(sums)
                     if err:
                         result.errors.append(err)
+
+        # A model comment on the same line explains the issue in context; prefer it.
+        for rf in rule_findings:
+            if not any(_covers(m, rf) for m in model_inline):
+                findings_inline.append(rf)
+        findings_inline.extend(model_inline)
 
         # Severity floor (secret findings are always critical, so always kept).
         floor = severity_rank(self.config.min_severity)

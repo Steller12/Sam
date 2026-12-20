@@ -1,0 +1,7 @@
+# Sam's settings for reviewing Sam itself.
+reviews:
+  # These files hold example attack strings and fake secrets on purpose.
+  security_ignore_paths:
+    - "src/sam_reviewer/security/rules.py"
+    - "src/sam_reviewer/security/deps.py"
+  path_filters: []

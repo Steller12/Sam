@@ -45,6 +45,24 @@ reviews:
   # Files whose diff is longer than this are skipped.
   max_patch_lines: 2000
 
+  # Checks that run without the model (no cost) on every review.
+  # Flag API keys, tokens and private keys in added lines.
+  secret_scan: true
+  # Pattern rules for injection, unsafe deserialization, weak crypto, risky
+  # GitHub Actions, containers and infrastructure. See docs/security.md.
+  security_scan: true
+  # New dependencies: look-alike names, install scripts, git/URL sources,
+  # extra package indexes.
+  dependency_check: true
+  # Look up exact new versions in GitHub's advisory database. Only package
+  # names and versions are sent.
+  advisory_lookup: true
+  # Rule ids to switch off, for example ["gha-unpinned-action"].
+  disabled_security_rules: []
+  # Glob patterns of files the security rules skip (they are still reviewed).
+  # A single line can be skipped with a trailing `# sam-ignore` or `# nosec`.
+  security_ignore_paths: []
+
   # Glob patterns. "!" excludes. Lock files, build output, vendored code
   # and binaries are skipped by default; list them here to include them.
   path_filters:

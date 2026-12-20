@@ -44,6 +44,11 @@ Check a file with `sam config validate .sam.yaml`, see the settings Sam will use
 | `batch_chars` | `120000` | Size of each batch of diff sent to the model. Large pull requests are split into batches. |
 | `summary_chars` | `200000` | Most diff text used for the summary. |
 | `secret_scan` | `true` | Flag secrets in added lines. This runs without the model. |
+| `security_scan` | `true` | Run Sam's security rules on added lines (injection, deserialization, weak crypto, risky workflows, containers, infrastructure). Runs without the model. See [security.md](security.md). |
+| `dependency_check` | `true` | Check new dependencies for look-alike names, install scripts, git or URL sources and extra package indexes. |
+| `advisory_lookup` | `true` | Look up exact new dependency versions in GitHub's advisory database. Sends only package names and versions. |
+| `disabled_security_rules` | `[]` | Rule ids to switch off, for example `gha-unpinned-action`. `sam rules` lists them. |
+| `security_ignore_paths` | `[]` | Glob patterns of files the security rules skip. They are still reviewed by the model. To skip one line, end it with a `# sam-ignore` or `# nosec` comment. |
 | `path_filters` | `[]` | Glob patterns of paths to review. A leading `!` excludes. |
 | `path_instructions` | `[]` | Extra instructions per path, as a list of `{path, instructions}`. |
 

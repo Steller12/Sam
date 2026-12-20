@@ -109,6 +109,11 @@ DEFAULTS: dict[str, Any] = {
         "batch_chars": 120000,
         "summary_chars": 200000,
         "secret_scan": True,
+        "security_scan": True,
+        "dependency_check": True,
+        "advisory_lookup": True,
+        "disabled_security_rules": [],
+        "security_ignore_paths": [],
         "path_filters": [],
         "path_instructions": [],
         "auto_review": {
@@ -259,8 +264,15 @@ def validate(raw: dict[str, Any]) -> None:
         "poem",
         "request_changes_workflow",
         "secret_scan",
+        "security_scan",
+        "dependency_check",
+        "advisory_lookup",
     ):
         _check_type(r[key], bool, f"reviews.{key}")
+    for key in ("disabled_security_rules", "security_ignore_paths"):
+        _check_type(r[key], list, f"reviews.{key}")
+        for i, item in enumerate(r[key]):
+            _check_type(item, str, f"reviews.{key}[{i}]")
     for key in ("max_comments", "max_files", "max_patch_lines", "batch_chars", "summary_chars"):
         _check_type(r[key], int, f"reviews.{key}")
         if r[key] <= 0:

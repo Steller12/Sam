@@ -228,3 +228,11 @@ def _parse_block(body: str, header: str | None) -> FilePatch | None:
     if patch_start is not None:
         fp.hunks = parse_hunks("\n".join(lines[patch_start:]))
     return fp
+
+
+def whole_file_patch(path: str, text: str) -> FilePatch:
+    """A patch that adds every line of `text`, for scanning a file as a whole."""
+    lines = text.splitlines()
+    hunk = Hunk(old_start=0, old_count=0, new_start=1, new_count=len(lines), section="")
+    hunk.lines = [DiffLine("+", t, None, i) for i, t in enumerate(lines, 1)]
+    return FilePatch(path=path, status="added", hunks=[hunk] if lines else [])

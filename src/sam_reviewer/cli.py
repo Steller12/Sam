@@ -17,6 +17,8 @@ from .llm import LLMError, LLMProvider, make_provider
 from .local import GitError, local_diff, read_guidelines, repo_root
 from .render import local_report
 from .review import PRInfo, Reviewer
+from .scan_cli import add_parsers as add_scan_parsers
+from .scan_cli import cmd_rules, cmd_scan
 
 EXAMPLE_CONFIG = os.path.join(os.path.dirname(__file__), "example_config.yaml")
 
@@ -140,6 +142,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="exit with code 1 when a finding at this severity or worse is found",
     )
 
+    add_scan_parsers(sub)
+
     a = sub.add_parser("action", help="run as a GitHub Action (reads GITHUB_* variables)")
     a.add_argument("--dry-run", action="store_true", help="print what would be posted instead of posting")
 
@@ -164,6 +168,10 @@ def main(argv: list[str] | None = None, provider_factory: Callable[[Config], LLM
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
     if args.command == "review":
         return cmd_review(args, provider_factory)
+    if args.command == "scan":
+        return cmd_scan(args, _load_config)
+    if args.command == "rules":
+        return cmd_rules(args)
     if args.command == "action":
         return cmd_action(args)
     if args.command == "config":
