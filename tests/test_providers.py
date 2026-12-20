@@ -96,7 +96,7 @@ def test_api_errors_are_mapped():
     req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     err = anthropic.AuthenticationError("bad key", response=httpx.Response(401, request=req), body=None)
     client, *_ = fake_client(error=err)
-    with pytest.raises(LLMError, match="ANTHROPIC_API_KEY"):
+    with pytest.raises(LLMError, match="rejected Sam.s credentials"):
         AnthropicProvider(client, "claude-opus-5-5").complete_text("s", "u")
     client, *_ = fake_client(error=anthropic.APIConnectionError(request=req))
     with pytest.raises(LLMError, match="network"):

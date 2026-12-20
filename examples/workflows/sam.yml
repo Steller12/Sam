@@ -19,6 +19,9 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
+  # Lets Sam sign in to your Claude Console account without an API key
+  # (Workload Identity Federation). Remove it if you use an API key secret.
+  id-token: write
 
 concurrency:
   group: sam-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
@@ -38,5 +41,11 @@ jobs:
     steps:
       - uses: OWNER/sam@main
         with:
+          # Sign-in without a key: set these repository or organization variables
+          # (Settings -> Secrets and variables -> Actions -> Variables). See docs/setup.md.
+          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          # Or use an API key secret instead (it wins when both are set):
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           pr_number: ${{ inputs.pr_number }}

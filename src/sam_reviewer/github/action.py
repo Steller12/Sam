@@ -51,6 +51,10 @@ class ActionRunner:
     @property
     def llm(self) -> LLMProvider:
         if self._llm is None:
+            if self.config.model.get("provider") == "anthropic":
+                from ..llm.auth import describe
+
+                print(f"sam: signing in to Claude with {describe()}")
             self._llm = self.llm_factory(self.config)
         return self._llm
 

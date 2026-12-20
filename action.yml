@@ -7,7 +7,23 @@ branding:
 
 inputs:
   anthropic_api_key:
-    description: Anthropic API key. Pass it from a repository or organization secret. Leave empty when you use Amazon Bedrock or an OpenAI-compatible gateway.
+    description: Anthropic API key, from a repository or organization secret. Leave empty when you sign in with Workload Identity Federation (the anthropic_federation_* inputs), Amazon Bedrock or an OpenAI-compatible gateway.
+    required: false
+    default: ""
+  anthropic_federation_rule_id:
+    description: "Use your Claude Console account with no API key (Workload Identity Federation): the fdrl_ ID of the federation rule. The workflow needs the id-token write permission."
+    required: false
+    default: ""
+  anthropic_organization_id:
+    description: Your Claude Console organization ID, for Workload Identity Federation.
+    required: false
+    default: ""
+  anthropic_service_account_id:
+    description: The svac_ ID of the service account the federation rule targets.
+    required: false
+    default: ""
+  anthropic_workspace_id:
+    description: The wrkspc_ ID to use, only needed when the federation rule covers more than one workspace.
     required: false
     default: ""
   github_token:
@@ -63,6 +79,10 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.github_token }}
         SAM_INPUT_ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+        SAM_INPUT_FEDERATION_RULE_ID: ${{ inputs.anthropic_federation_rule_id }}
+        SAM_INPUT_ORGANIZATION_ID: ${{ inputs.anthropic_organization_id }}
+        SAM_INPUT_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic_service_account_id }}
+        SAM_INPUT_WORKSPACE_ID: ${{ inputs.anthropic_workspace_id }}
         SAM_CONFIG_PATH: ${{ inputs.config_path }}
         SAM_PR_NUMBER: ${{ inputs.pr_number }}
         SAM_DRY_RUN: ${{ inputs.dry_run }}
@@ -72,4 +92,9 @@ runs:
           export ANTHROPIC_API_KEY="$SAM_INPUT_ANTHROPIC_API_KEY"
         fi
         unset SAM_INPUT_ANTHROPIC_API_KEY
+        # Workload Identity Federation: no key. Sam asks GitHub for identity tokens itself.
+        [ -n "$SAM_INPUT_FEDERATION_RULE_ID" ] && export ANTHROPIC_FEDERATION_RULE_ID="$SAM_INPUT_FEDERATION_RULE_ID"
+        [ -n "$SAM_INPUT_ORGANIZATION_ID" ] && export ANTHROPIC_ORGANIZATION_ID="$SAM_INPUT_ORGANIZATION_ID"
+        [ -n "$SAM_INPUT_SERVICE_ACCOUNT_ID" ] && export ANTHROPIC_SERVICE_ACCOUNT_ID="$SAM_INPUT_SERVICE_ACCOUNT_ID"
+        [ -n "$SAM_INPUT_WORKSPACE_ID" ] && export ANTHROPIC_WORKSPACE_ID="$SAM_INPUT_WORKSPACE_ID"
         sam action

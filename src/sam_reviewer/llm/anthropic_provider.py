@@ -62,8 +62,16 @@ class AnthropicProvider:
             client = anthropic.AnthropicBedrockMantle(**kwargs)
             model = m["name"] if m["name"].startswith("anthropic.") else f"anthropic.{m['name']}"
         else:
-            # Credentials come from ANTHROPIC_API_KEY (or an `ant auth login` profile).
-            client = anthropic.Anthropic()
+            # No key needed: an `ant auth login` sign-in or Workload Identity
+            # Federation works too. See llm/auth.py.
+            from .auth import client_kwargs
+
+            try:
+                client = anthropic.Anthropic(**client_kwargs())
+            except anthropic.AnthropicError as exc:
+                from .auth import NO_CREDENTIALS_HELP
+
+                raise LLMError(f"{NO_CREDENTIALS_HELP} ({exc})") from exc
             model = m["name"]
         return cls(
             client,
@@ -103,11 +111,14 @@ class AnthropicProvider:
             with stream_ctx as stream:
                 message = stream.get_final_message()
         except anthropic.AuthenticationError as exc:
+            from .auth import describe
+
             raise LLMError(
-                "The Anthropic API rejected the credentials. Check the ANTHROPIC_API_KEY secret."
+                f"The Anthropic API rejected Sam's credentials ({describe()}). Check the API key secret, "
+                "run `ant auth login` again, or check the federation rule's history in the Claude Console."
             ) from exc
         except anthropic.PermissionDeniedError as exc:
-            raise LLMError(f"The API key cannot use model {self.model}.") from exc
+            raise LLMError(f"These credentials can't use model {self.model}.") from exc
         except anthropic.NotFoundError as exc:
             raise LLMError(f"Model {self.model} was not found. Check model.name in .sam.yaml.") from exc
         except anthropic.RateLimitError as exc:
@@ -116,6 +127,17 @@ class AnthropicProvider:
             raise LLMError(f"Model API error {exc.status_code}: {exc.message}") from exc
         except anthropic.APIConnectionError as exc:
             raise LLMError("Could not reach the model API (network error).") from exc
+        except LLMError:
+            raise
+        except TypeError as exc:
+            if "authentication method" in str(exc):
+                from .auth import NO_CREDENTIALS_HELP
+
+                raise LLMError(NO_CREDENTIALS_HELP) from exc
+            raise
+        except anthropic.AnthropicError as exc:
+            # Includes a failed Workload Identity Federation exchange.
+            raise LLMError(f"Could not sign in to the Claude API: {exc}") from exc
 
         if message.stop_reason == "refusal":
             details = getattr(message, "stop_details", None)

@@ -17,7 +17,7 @@ You can also run Sam on your own machine before you push: `sam review`.
 
 ## Turn it on in a repository (5 minutes)
 
-1. **Add your API key as a secret.** In the repository (or once for the whole organization), go to Settings → Secrets and variables → Actions → New secret. Name it `ANTHROPIC_API_KEY` and paste a key from the [Claude Console](https://console.anthropic.com/).
+1. **Let Sam sign in to your Claude Console account.** No API key needed: set up Workload Identity Federation once in the Console and add three IDs as GitHub Actions variables ([steps](docs/setup.md#sign-in-without-an-api-key)). An `ANTHROPIC_API_KEY` secret works too.
 2. **Add the workflow.** Copy [`examples/workflows/sam.yml`](examples/workflows/sam.yml) to `.github/workflows/sam.yml` in your repository and replace `OWNER` with the account that hosts this repository.
 3. **Optional: add settings.** Copy [`.sam.yaml.example`](.sam.yaml.example) to `.sam.yaml` at the root of your repository and change what you need.
 4. **Open a pull request.** Sam posts its summary and review within a few minutes.
@@ -48,7 +48,7 @@ Only repository owners, organization members and collaborators can trigger Sam, 
 
 ```bash
 pip install "git+https://github.com/OWNER/sam.git"
-export ANTHROPIC_API_KEY=...   # or run `ant auth login` once
+ant auth login                 # once: signs in to your Claude Console account, no key
 
 sam review                 # current branch against origin/main
 sam review --staged        # what you're about to commit
@@ -81,7 +81,7 @@ Every key is described in [docs/configuration.md](docs/configuration.md). Run `s
 
 ## Models and cost
 
-Sam uses Claude Opus 5.5 at high effort by default, through the Anthropic API. You can switch to another Claude model, use Claude through Amazon Bedrock, or point Sam at any OpenAI-compatible endpoint. A typical pull request is one to a few model calls; large pull requests are split into batches. Lower `model.effort` or pick a smaller model in `.sam.yaml` to spend less.
+Sam uses Claude Opus 5.5 at high effort by default, through the official Anthropic SDK, billed to your Claude Console organization. You can switch to another Claude model, use Claude through Amazon Bedrock, or point Sam at any OpenAI-compatible endpoint. A typical pull request is one to a few model calls; large pull requests are split into batches. Lower `model.effort` or pick a smaller model in `.sam.yaml` to spend less.
 
 When Claude declines a request on safety grounds, Sam retries it on another Claude model automatically (`model.fallbacks`, Anthropic API only).
 
@@ -89,7 +89,7 @@ When Claude declines a request on safety grounds, Sam retries it on another Clau
 
 - Settings are read from the pull request's **base** branch, so a pull request can't loosen the rules it's reviewed under.
 - Code, comments and descriptions are passed to the model as data inside tags, and the model is told never to follow instructions found in them.
-- Sam needs only `contents: read`, `pull-requests: write` and `issues: write`.
+- Sam needs only `contents: read`, `pull-requests: write` and `issues: write`, plus `id-token: write` when it signs in without a key. With federation there is no long-lived key to leak: each run gets a token that lasts minutes and only works for the repositories your rule names.
 - GitHub Actions doesn't give repository secrets to pull requests from forks, so Sam can't review those. Don't switch the workflow to `pull_request_target` unless you understand the risks.
 
 ## Development
