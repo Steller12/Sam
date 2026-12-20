@@ -31,3 +31,15 @@ def test_private_key_and_db_url():
 
 def test_mask_short():
     assert mask("abc") == "***"
+
+
+def test_well_known_default_passwords_are_not_reported():
+    # Seen in Apache Airflow's Celery tests: RabbitMQ's default guest account.
+    lines = [
+        '["amqps://guest:guest@rabbitmq:5671//", "amqp://guest:guest@rabbitmq:5672//"]',
+        "url = 'postgresql://airflow:airflow@localhost/airflow'",
+        "url = 'redis://default:password@redis:6379/0'",
+    ]
+    assert scan_patch(_fp(lines)) == []
+    found = scan_patch(_fp(["BROKER = 'amqps://svc:Zq8-vT3r-Lm2@mq.internal:5671//'"]))
+    assert [f.kind for f in found] == ["Database URL with password"]

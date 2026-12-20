@@ -29,12 +29,31 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("Private key", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----")),
     (
         "Database URL with password",
-        re.compile(r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^\s:/@]+:[^\s@/]{3,}@"),
+        re.compile(
+            r"\b(?:postgres(?:ql)?|mysql|mariadb|mssql|mongodb(?:\+srv)?|rediss?|amqps?)://"
+            r"(?P<user>[^\s:/@]+):(?P<password>[^\s@/]{3,})@"
+        ),
     ),
 ]
 
 # Obvious placeholders are not reported.
 PLACEHOLDER_RE = re.compile(r"(?i)(example|placeholder|dummy|changeme|your[_-]?|xxxx|<[^>]+>|\$\{|\{\{)")
+
+# Well-known default or test passwords in connection URLs, such as RabbitMQ's
+# guest:guest or a local postgres:postgres. Reporting these is noise.
+DEFAULT_PASSWORDS = {
+    "guest", "password", "passwd", "pass", "secret", "test", "testing", "postgres",
+    "root", "admin", "user", "mysql", "redis", "airflow", "pwd", "123456", "fake",
+}
+
+
+def _is_default_credential(match: re.Match[str]) -> bool:
+    groups = match.groupdict()
+    password = (groups.get("password") or "").lower()
+    if not password:
+        return False
+    user = (groups.get("user") or "").lower()
+    return password in DEFAULT_PASSWORDS or password == user
 
 
 @dataclass
@@ -58,7 +77,7 @@ def scan_patch(fp: FilePatch) -> list[SecretFinding]:
             m = pattern.search(text)
             if not m:
                 continue
-            if PLACEHOLDER_RE.search(m.group(0)):
+            if PLACEHOLDER_RE.search(m.group(0)) or _is_default_credential(m):
                 continue
             findings.append(SecretFinding(fp.path, line_no, kind, mask(m.group(0))))
             break
