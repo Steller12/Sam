@@ -140,3 +140,11 @@ def test_lookup_can_be_switched_off():
 
     fp = added_file("requirements.txt", "requests==2.19.1\n")
     assert deps.scan_dependencies([fp], lookup=False, fetch=boom) == ([], [])
+
+
+def test_versioned_forks_are_not_typos():
+    from sam_reviewer.security.deps import looks_like_typo
+
+    for name in ("psycopg", "httpx2", "pymssql", "authlib"):
+        assert looks_like_typo("pip", name) is None, name
+    assert looks_like_typo("pip", "reqeusts") == "requests"

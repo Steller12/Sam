@@ -31,7 +31,7 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         "Database URL with password",
         re.compile(
             r"\b(?:postgres(?:ql)?|mysql|mariadb|mssql|mongodb(?:\+srv)?|rediss?|amqps?)://"
-            r"(?P<user>[^\s:/@]+):(?P<password>[^\s@/]{3,})@"
+            r"(?P<user>[^\s:/@]+):(?P<password>[^\s@/]{3,})@(?P<host>[\w.\-]*)"
         ),
     ),
 ]
@@ -45,6 +45,23 @@ DEFAULT_PASSWORDS = {
     "guest", "password", "passwd", "pass", "secret", "test", "testing", "postgres",
     "root", "admin", "user", "mysql", "redis", "airflow", "pwd", "123456", "fake",
 }
+
+
+# Values written by hand for docs and tests: alphabet or digit runs, one repeated character.
+FAKE_VALUE_RE = re.compile(r"(?i)abcdefgh|bcdefghi|12345678|23456789|(.)\1{7,}")
+
+# Database URLs in tests and docs are almost always local or fake. Templates
+# such as {password}, %s or *** are filled in at runtime.
+DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc", ".markdown", ".ipynb")
+TEMPLATE_PASSWORD_RE = re.compile(r"[{}*$%]|^:")
+# Words that only show up in made-up values.
+FAKE_WORD_RE = re.compile(r"(?i)test|fake|mock|dummy|sample|demo|secretpass|mypass")
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+# A private key in a source file is only a leak when the key body is there too.
+# A line with just the header is a constant, a parser, a placeholder or a stub.
+KEY_FILE_SUFFIXES = (".pem", ".key", ".p8", ".ppk", ".asc", ".env", ".json", ".yaml", ".yml", ".cfg", ".ini", ".conf")
+KEY_BODY_RE = re.compile(r"PRIVATE KEY-----(?:\\[rn]|\s)*[A-Za-z0-9+/=]{40,}")
+KEY_BODY_LINE_RE = re.compile(r"[A-Za-z0-9+/=]{40,}")
 
 
 def _is_default_credential(match: re.Match[str]) -> bool:
@@ -71,14 +88,33 @@ def mask(value: str) -> str:
 
 
 def scan_patch(fp: FilePatch) -> list[SecretFinding]:
+    from .security.rules import is_test_path
+
     findings: list[SecretFinding] = []
-    for line_no, text in fp.added_text():
+    sample = is_test_path(fp.path) or fp.path.lower().endswith(DOC_SUFFIXES)
+    added = list(fp.added_text())
+    for i, (line_no, text) in enumerate(added):
+        following = added[i + 1][1] if i + 1 < len(added) and added[i + 1][0] == line_no + 1 else ""
         for kind, pattern in PATTERNS:
             m = pattern.search(text)
             if not m:
                 continue
-            if PLACEHOLDER_RE.search(m.group(0)) or _is_default_credential(m):
+            if PLACEHOLDER_RE.search(m.group(0)) or _is_default_credential(m) or FAKE_VALUE_RE.search(m.group(0)):
                 continue
+            if sample and (FAKE_WORD_RE.search(m.group(0)) or sum(c.isdigit() for c in m.group(0)) < 2):
+                continue
+            if kind == "Database URL with password":
+                password = m.group("password")
+                if sample or TEMPLATE_PASSWORD_RE.search(password) or FAKE_WORD_RE.search(password):
+                    continue
+                if m.group("host").lower() in LOCAL_HOSTS:
+                    continue
+            if kind == "Private key":
+                if sample or "placeholder" in text.lower():
+                    continue
+                has_body = KEY_BODY_RE.search(text) or KEY_BODY_LINE_RE.fullmatch(following.strip().strip("\"'`,"))
+                if not has_body and not fp.path.lower().endswith(KEY_FILE_SUFFIXES):
+                    continue
             findings.append(SecretFinding(fp.path, line_no, kind, mask(m.group(0))))
             break
     return findings

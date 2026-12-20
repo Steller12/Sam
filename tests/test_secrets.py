@@ -2,7 +2,7 @@ from sam_reviewer.diff import file_patch_from_github
 from sam_reviewer.secrets_scan import mask, scan_patch
 
 # Built at runtime so this file never contains a key-shaped string.
-FAKE_AWS = "AKIA" + "Z" * 16
+FAKE_AWS = "AKIA" + "QX7ZB2ML" + "N4P8R3TW"
 FAKE_GH = "ghp_" + "a1" * 18
 
 
@@ -25,7 +25,7 @@ def test_ignores_removed_lines_and_placeholders():
 
 
 def test_private_key_and_db_url():
-    found = scan_patch(_fp(["-----BEGIN RSA PRIVATE KEY-----", "DB = 'postgres://app:s3cr3tpw@db:5432/x'"]))
+    found = scan_patch(_fp(["-----BEGIN RSA PRIVATE KEY-----", "MIIEpAIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7", "DB = 'postgres://app:s3cr3tpw@db:5432/x'"]))
     assert [f.kind for f in found] == ["Private key", "Database URL with password"]
 
 
@@ -43,3 +43,40 @@ def test_well_known_default_passwords_are_not_reported():
     assert scan_patch(_fp(lines)) == []
     found = scan_patch(_fp(["BROKER = 'amqps://svc:Zq8-vT3r-Lm2@mq.internal:5671//'"]))
     assert [f.kind for f in found] == ["Database URL with password"]
+
+
+def test_doc_and_template_values_are_not_reported():
+    assert scan_patch(_fp(["SLACK = 'xoxb-" + "1234567890-abcdefghijklmnopqrstuvwx'"])) == []
+    assert scan_patch(_fp(["AWS = 'AKIA" + "Z" * 16 + "'"])) == []
+    assert scan_patch(_fp(["uri = f'postgresql://{user}:{password}@{host}/db'"])) == []
+    patch = "@@ -0,0 +1,1 @@\n+DB = 'postgres://app:s3cr3tpw@db:5432/x'"
+    for name in ("tests/test_db.py", "docs/howto.rst"):
+        fp = file_patch_from_github({"filename": name, "status": "added", "patch": patch})
+        assert scan_patch(fp) == []
+
+
+def _fp_at(path, lines):
+    patch = f"@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + ln for ln in lines)
+    return file_patch_from_github({"filename": path, "status": "added", "patch": patch})
+
+
+def test_private_key_needs_a_key_not_just_its_header():
+    header = "-----BEGIN " + "PRIVATE KEY-----"
+    # Constants and placeholders that only name the header are not leaks.
+    assert scan_patch(_fp_at("src/pem.rs", [f'pub const START: &str = "{header}";'])) == []
+    assert scan_patch(_fp_at("ui/Modal.svelte", [f'placeholder="{header}"'])) == []
+    assert scan_patch(_fp_at("tests/fixtures/key.pem", [header])) == []
+    # A key file, a key opened in a multi-line string, or a key with its body is.
+    assert scan_patch(_fp_at("deploy/id.pem", [header]))
+    assert scan_patch(_fp_at("app.py", [f'KEY = """{header}', "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIB"]))
+    assert scan_patch(_fp_at("app.rs", [f"    {header}", "    XYZ"])) == []
+    assert scan_patch(_fp_at("app.py", [f'KEY = "{header}\\n' + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIB" + '"']))
+
+
+def test_made_up_and_local_values_are_not_reported():
+    slack = "xoxb-" + "test-bot-token"
+    assert scan_patch(_fp_at("tests/test_slack.py", [f'token = "{slack}"'])) == []
+    assert scan_patch(_fp_at("src/app.py", [f'token = "{slack}"']))
+    assert scan_patch(_fp(["url = 'postgresql://admin:secretpass@db.example.net/x'"])) == []
+    assert scan_patch(_fp(["url = 'postgres://ro:Xk2pLm9q@localhost:5432/app'"])) == []
+    assert scan_patch(_fp(["url = 'postgres://ro:Xk2pLm9q@db.internal:5432/app'"]))

@@ -75,7 +75,7 @@ def test_batching_splits_by_size():
 
 
 def test_secret_scan_runs_without_model_findings():
-    key = "AKIA" + "Q" * 16
+    key = "AKIA" + "QX7ZB2ML" + "N4P8R3TW"
     patch = f"@@ -0,0 +1,1 @@\n+AWS_KEY = '{key}'"
     fp = file_patch_from_github({"filename": "settings.py", "status": "added", "patch": patch})
     result = Reviewer(load_config_text(None), FakeLLM()).review(PRInfo(), [fp], do_summary=False)

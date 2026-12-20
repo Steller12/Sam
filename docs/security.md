@@ -75,21 +75,41 @@ Defensive tools that encode the same knowledge, and whose rule sets informed Sam
 
 ## How well it works
 
-Measured on December 20, 2026 with `sam scan --all` on whole repositories (every line treated as new):
+### Large, many-component projects
+
+Measured on December 20, 2026 on five large open-source codebases that mix backends, data pipelines, AI services, front ends, Docker, Kubernetes and CI. "Sure-thing" means high-confidence findings, which Sam posts without asking the model; the rest are leads the model checks first.
+
+| Project | What it is | Whole-repo findings | Sure-thing findings | Last 200 commits as PRs |
+| --- | --- | --- | --- | --- |
+| Apache Airflow (16,000 files) | Data pipeline orchestrator | 405 → 141 | 104 → 6 | 1 lead in 199 commits |
+| dbt-core (7,000 files) | Data transformation, Python and Rust | 79 → 61 | 54 → 13 | 5 leads in 3 of 200 commits |
+| Saleor (4,700 files) | E-commerce GraphQL backend | 44 → 14 | 9 → 0 | 1 lead in 200 commits |
+| Dify (19,600 files) | LLM app platform (Python, TypeScript, Go) | 381 → 187 | 82 → 12 | 3 leads in 2 of 200 commits |
+| Open WebUI (5,600 files) | AI chat app (Python, Svelte) | 130 → 88 | 38 → 4 | 6 findings in 2 of 54 commits |
+
+The arrows show the first run and the run after tuning. The first run was noisy: sample database URLs in tests and docs, the words "select" and "update" in log messages read as SQL, table names in migrations, ORM `token == ...` filters, translated UI strings read as passwords, private-key headers in parsers and placeholders, `${{ inputs.* }}` treated like attacker input, `psycopg` and `httpx2` taken for typos, and custom YAML loaders that are already safe. Those patterns are now skipped, each with a test.
+
+What's left are mostly real but minor points (third-party actions pinned to a tag instead of a commit, `chmod 777` in CI scripts) and genuine leads, for example TLS hostname checks turned off for a vector database client and a JWT read without verifying its signature. These are leads for the projects to confirm, not confirmed vulnerabilities.
+
+In normal pull requests the scan is quiet: across about 850 recent commits, 9 had anything to say, and only 1 high-confidence item came up (an action pinned to a branch).
+
+### Small projects and deliberately vulnerable apps
+
+`sam scan --all` on whole repositories (every line treated as new), after the tuning above:
 
 | Repository | Kind | Findings |
 | --- | --- | --- |
-| requests | Well-kept library | 4 test private keys (in test fixtures), 2 places where TLS checks can be turned off on purpose, 1 git dependency |
+| requests | Well-kept library | 3 (2 places where TLS checks can be turned off on purpose, 1 git dependency) |
 | flask | Well-kept library | 4 leads for the model, 0 high-confidence findings |
-| fastapi | Well-kept framework | 30 unpinned third-party actions (real, minor), 2 `yaml.unsafe_load` calls in scripts, 2 leads |
-| DVWA | Deliberately vulnerable PHP app | 70 (SQL injection, command injection, weak hashes, `eval`) |
-| OWASP Juice Shop | Deliberately vulnerable Node app | 90 (SQL and NoSQL injection, XSS sinks, exposed infrastructure) |
-| WebGoat | Deliberately vulnerable Java app | 66 |
-| pygoat | Deliberately vulnerable Django app | 113 (SQL injection, `yaml.load`, `pickle`, `eval`, command injection) |
-| RailsGoat | Deliberately vulnerable Rails app | 26 |
-| NodeGoat | Deliberately vulnerable Node app | 16 (`eval` on request data, NoSQL injection) |
+| fastapi | Well-kept framework | 34 (mostly unpinned third-party actions, real but minor) |
+| DVWA | Deliberately vulnerable PHP app | 69 (SQL injection, command injection, weak hashes, `eval`) |
+| OWASP Juice Shop | Deliberately vulnerable Node app | 88 (SQL and NoSQL injection, XSS sinks, exposed infrastructure) |
+| WebGoat | Deliberately vulnerable Java app | 50 |
+| pygoat | Deliberately vulnerable Django app | 103 (SQL injection, `yaml.load`, `pickle`, `eval`, command injection) |
+| RailsGoat | Deliberately vulnerable Rails app | 25 |
+| NodeGoat | Deliberately vulnerable Node app | 15 (`eval` on request data, NoSQL injection) |
 
-In a pull request review, only the lines the change adds are checked, so the numbers are far smaller.
+The tuning cost a few hits on the vulnerable apps, mostly made-up demo keys and passwords with no digits (`swordfish`). The model still reviews those lines.
 
 ## What it can't do
 
@@ -105,7 +125,7 @@ In a pull request review, only the lines the change adds are checked, so the num
 | `py-shell-true` | Shell command built with shell=True | major | medium | CWE-78 |
 | `py-os-system` | Shell command built from a variable | major | medium | CWE-78 |
 | `eval-exec` | Dynamic code execution | major | medium | CWE-94 |
-| `sql-string-build` | SQL query built from a string | critical | medium | CWE-89 |
+| `sql-string-build` | SQL query built from a string | major | medium | CWE-89 |
 | `sql-string-concat` | SQL text joined with a variable | major | medium | CWE-89 |
 | `php-shell-variable` | Shell command joined with a variable | major | medium | CWE-78 |
 | `js-command-injection` | Shell command built from a string | major | medium | CWE-78 |
@@ -129,7 +149,7 @@ In a pull request review, only the lines the change adds are checked, so the num
 | `weak-hash-for-secrets` | MD5 or SHA-1 used for passwords or tokens | major | medium | CWE-328 |
 | `weak-cipher` | Broken cipher or mode | major | high | CWE-327 |
 | `insecure-random` | Predictable random used for a security value | major | medium | CWE-338 |
-| `jwt-unverified` | JWT accepted without checking its signature | critical | high | CWE-347 |
+| `jwt-unverified` | JWT read without checking its signature | major | medium | CWE-347 |
 | `timing-unsafe-compare` | Secret compared with == | minor | medium | CWE-208 |
 | `hardcoded-credential` | Credential written in the code | major | medium | CWE-798 |
 | `sensitive-data-in-logs` | Secret written to logs | minor | medium | CWE-532 |
@@ -145,13 +165,15 @@ In a pull request review, only the lines the change adds are checked, so the num
 | `world-writable` | Permissions open to everyone | minor | high | CWE-732 |
 | `pipe-to-shell` | Remote script piped straight into a shell | major | medium | CWE-494 |
 | `temp-file-race` | Insecure temporary file | minor | high | CWE-377 |
-| `swallowed-exception` | Error silently ignored | minor | high | CWE-390 |
+| `swallowed-exception` | Error silently ignored | minor | medium | CWE-390 |
 | `llm-output-to-sink` | Model output passed to code execution or a shell | critical | medium | CWE-94 |
 | `gha-script-injection` | Untrusted event text expanded inside a script | critical | high | CWE-94 |
+| `gha-input-in-script` | Workflow input expanded inside a script | minor | medium | CWE-94 |
 | `gha-checkout-pr-head` | Workflow checks out the pull request's code | major | medium | CWE-829 |
 | `gha-privileged-trigger` | Privileged workflow trigger | minor | medium | CWE-829 |
 | `gha-unpinned-action` | Third-party action pinned to a moving tag | minor | high | CWE-829 |
 | `gha-broad-permissions` | Workflow gets more access than it needs | major | high | CWE-250 |
+| `gha-secrets-inherit` | Reusable workflow gets every secret | minor | medium | CWE-250 |
 | `docker-unpinned-base` | Base image not pinned | minor | medium | CWE-1357 |
 | `docker-secrets-in-image` | Secret baked into the image | major | medium | CWE-538 |
 | `docker-remote-add` | ADD from a URL | minor | high | CWE-494 |

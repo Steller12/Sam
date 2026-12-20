@@ -79,7 +79,11 @@ POPULAR = {
     alembic websockets websocket-client pyopenssl azure-core google-auth fsspec pyarrow polars dask numba
     xgboost lightgbm loguru python-dotenv jsonschema simplejson ujson orjson msgpack dill cloudpickle joblib
     termcolor tabulate pyparsing more-itertools chardet distro docker kubernetes ansible apache-airflow
-    dbt-core streamlit gradio nltk spacy boto colorlog pycryptodome""".split(),
+    dbt-core streamlit gradio nltk spacy boto colorlog pycryptodome authlib pymssql psycopg psycopg-binary
+    pymysql asyncpg aiomysql aiofiles aioredis pyjwt jwt python-jose passlib argon2-cffi itsdangerous
+    httplib2 grpcio-tools mlflow wandb ray pyspark kafka-python confluent-kafka snowflake-connector-python
+    great-expectations prefect dagster litellm llama-index chromadb pinecone qdrant-client weaviate-client
+    sentence-transformers accelerate peft vllm""".split(),
     "npm": """react react-dom lodash express axios chalk commander debug moment request typescript webpack
     @babel/core eslint prettier jest mocha vue jquery underscore async bluebird uuid dotenv yargs minimist glob
     rimraf mkdirp fs-extra semver colors body-parser cors cookie-parser jsonwebtoken bcrypt bcryptjs mongoose
@@ -138,7 +142,10 @@ def looks_like_typo(ecosystem: str, name: str) -> str | None:
     if canon in known or len(canon) < 4:
         return None
     squashed = re.sub(r"[-_.]", "", canon)
+    stem = canon.rstrip("0123456789")
     for p in sorted(known):
+        if stem == p.rstrip("0123456789"):
+            continue  # httpx2 vs httpx, psycopg vs psycopg2: versioned forks, not typos
         if ecosystem == "npm" and squashed == re.sub(r"[-_.]", "", p):
             return p  # crossenv vs cross-env
         limit = 1 if len(p) < 8 else 2
