@@ -1,0 +1,174 @@
+"""Command line entry point: `sam`."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+from collections.abc import Callable
+from dataclasses import asdict
+
+from . import __version__
+from .config import SEVERITIES, Config, ConfigError, load_config_file, load_config_text, severity_rank
+from .diff import parse_git_diff
+from .llm import LLMError, LLMProvider, make_provider
+from .local import GitError, local_diff, read_guidelines, repo_root
+from .render import local_report
+from .review import PRInfo, Reviewer
+
+EXAMPLE_CONFIG = os.path.join(os.path.dirname(__file__), "example_config.yaml")
+
+
+def _load_config(path: str | None, root: str | None) -> Config:
+    if path:
+        return load_config_file(path)
+    if root and os.path.isfile(os.path.join(root, ".sam.yaml")):
+        return load_config_file(os.path.join(root, ".sam.yaml"))
+    return load_config_text(None)
+
+
+def cmd_review(args: argparse.Namespace, provider_factory: Callable[[Config], LLMProvider]) -> int:
+    try:
+        if args.diff_file:
+            root = None
+            text = sys.stdin.read() if args.diff_file == "-" else open(args.diff_file, encoding="utf-8").read()
+            files = parse_git_diff(text)
+            info = PRInfo(title=args.title or "Local diff", description=args.description or "")
+        else:
+            root = repo_root()
+            files, info = local_diff(base=args.base, staged=args.staged, uncommitted=args.uncommitted)
+            if args.title:
+                info.title = args.title
+            if args.description:
+                info.description = args.description
+        config = _load_config(args.config, root if not args.diff_file else os.getcwd())
+    except (GitError, ConfigError, OSError) as exc:
+        print(f"sam: {exc}", file=sys.stderr)
+        return 2
+
+    if args.model:
+        config.model["name"] = args.model
+    if args.profile:
+        config.reviews["profile"] = args.profile
+    if not files:
+        print("sam: no changes to review.")
+        return 0
+
+    try:
+        llm = provider_factory(config)
+    except (LLMError, ImportError) as exc:
+        print(f"sam: {exc}", file=sys.stderr)
+        return 2
+    guidelines = read_guidelines(config, root or os.getcwd())
+    reviewer = Reviewer(config, llm, guidelines)
+    result = reviewer.review(info, files, do_summary=not args.no_summary)
+
+    if args.format == "json":
+        payload = {
+            "findings": [asdict(f) for f in result.inline + result.overflow + result.outside_diff],
+            "summary": asdict(result.summary) if result.summary else None,
+            "reviewed_files": result.reviewed_files,
+            "skipped": [{"path": p, "reason": r} for p, r in result.skipped],
+            "errors": result.errors,
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        print(local_report(result, config), end="")
+
+    if result.errors and not result.all_findings and not result.summary:
+        return 2
+    if args.fail_on != "never":
+        limit = severity_rank(args.fail_on)
+        if any(severity_rank(f.severity) <= limit for f in result.all_findings):
+            return 1
+    return 0
+
+
+def cmd_action(args: argparse.Namespace) -> int:
+    from .github.action import run_from_env
+
+    return run_from_env(dry_run=args.dry_run)
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    if args.config_command == "init":
+        target = args.path or ".sam.yaml"
+        if os.path.exists(target) and not args.force:
+            print(f"sam: {target} already exists (use --force to overwrite).", file=sys.stderr)
+            return 2
+        with open(EXAMPLE_CONFIG, encoding="utf-8") as src, open(target, "w", encoding="utf-8") as dst:
+            dst.write(src.read())
+        print(f"Wrote {target}")
+        return 0
+    path = args.path or ".sam.yaml"
+    try:
+        config = load_config_file(path) if os.path.exists(path) else load_config_text(None)
+    except ConfigError as exc:
+        print(f"sam: {path} is invalid: {exc}", file=sys.stderr)
+        return 1
+    if args.config_command == "validate":
+        print(f"{path} is valid." if os.path.exists(path) else f"{path} not found; defaults are valid.")
+        return 0
+    print(config.to_yaml(), end="")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="sam", description="Sam, an AI code reviewer.")
+    p.add_argument("--verbose", action="store_true", help="print debug logs")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    r = sub.add_parser("review", help="review local changes")
+    src = r.add_mutually_exclusive_group()
+    src.add_argument("--base", help="compare the current branch with this ref (default: origin/main or main)")
+    src.add_argument("--staged", action="store_true", help="review staged changes")
+    src.add_argument("--uncommitted", action="store_true", help="review all uncommitted changes")
+    src.add_argument("--diff-file", help="review a unified diff from a file, or - for stdin")
+    r.add_argument("--config", help="path to a .sam.yaml file")
+    r.add_argument("--model", help="override model.name")
+    r.add_argument("--profile", choices=["chill", "assertive"], help="override reviews.profile")
+    r.add_argument("--title", help="title to give the change")
+    r.add_argument("--description", help="description to give the change")
+    r.add_argument("--format", choices=["markdown", "json"], default="markdown")
+    r.add_argument("--no-summary", action="store_true", help="skip the overview")
+    r.add_argument(
+        "--fail-on",
+        choices=[*SEVERITIES, "never"],
+        default="never",
+        help="exit with code 1 when a finding at this severity or worse is found",
+    )
+
+    a = sub.add_parser("action", help="run as a GitHub Action (reads GITHUB_* variables)")
+    a.add_argument("--dry-run", action="store_true", help="print what would be posted instead of posting")
+
+    c = sub.add_parser("config", help="work with .sam.yaml")
+    csub = c.add_subparsers(dest="config_command", required=True)
+    for name, helptext in (
+        ("validate", "check a config file"),
+        ("show", "print the effective settings"),
+        ("init", "write a commented example .sam.yaml"),
+    ):
+        cp = csub.add_parser(name, help=helptext)
+        cp.add_argument("path", nargs="?")
+        if name == "init":
+            cp.add_argument("--force", action="store_true")
+
+    sub.add_parser("version", help="print the version")
+    return p
+
+
+def main(argv: list[str] | None = None, provider_factory: Callable[[Config], LLMProvider] = make_provider) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING, format="%(levelname)s %(message)s")
+    if args.command == "review":
+        return cmd_review(args, provider_factory)
+    if args.command == "action":
+        return cmd_action(args)
+    if args.command == "config":
+        return cmd_config(args)
+    if args.command == "version":
+        print(__version__)
+        return 0
+    return 2

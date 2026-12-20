@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sam-reviewer"
+version = "0.1.0"
+description = "Sam: an AI code reviewer for GitHub pull requests and local diffs, in the spirit of CodeRabbit."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Sam contributors" }]
+dependencies = [
+  "anthropic>=2.20",
+  "httpx>=0.27",
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+bedrock = ["anthropic[bedrock]>=2.20"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+sam = "sam_reviewer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sam_reviewer = ["py.typed", "example_config.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

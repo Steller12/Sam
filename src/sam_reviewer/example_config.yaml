@@ -1,0 +1,91 @@
+# .sam.yaml: settings for Sam, the AI code reviewer.
+# Every key is optional. Delete what you don't need; defaults are shown.
+# In pull requests Sam reads this file from the BASE branch, so a pull request
+# can't change the rules it is reviewed under.
+
+# Language for summaries and comments (code is never translated).
+language: en
+
+# Extra guidance on tone, up to 500 characters.
+tone_instructions: ""
+
+model:
+  # anthropic (default) | bedrock | openai_compatible
+  provider: anthropic
+  name: claude-opus-5-5
+  # low | medium | high | xhigh | max. Higher finds more, costs more.
+  effort: high
+  max_output_tokens: 32000
+  # Retry a declined request on another Claude model (Anthropic API only).
+  fallbacks: true
+  # For provider: bedrock
+  aws_region: ""
+  # For provider: openai_compatible
+  base_url: ""
+  api_key_env: ""
+
+reviews:
+  # chill: only real problems. assertive: also maintainability and style.
+  profile: chill
+  # Lowest severity to report: critical | major | minor | nitpick.
+  # Empty means "minor" for chill and "nitpick" for assertive.
+  min_severity: ""
+  high_level_summary: true
+  # Also put the summary bullets into the pull request description.
+  summary_in_description: false
+  walkthrough: true
+  changes_table: true
+  sequence_diagrams: true
+  estimate_effort: true
+  poem: false
+  # Mark the review "Changes requested" when there is a critical finding.
+  request_changes_workflow: false
+  max_comments: 30
+  max_files: 150
+  # Files whose diff is longer than this are skipped.
+  max_patch_lines: 2000
+
+  # Glob patterns. "!" excludes. Lock files, build output, vendored code
+  # and binaries are skipped by default; list them here to include them.
+  path_filters:
+    # - "src/**"
+    # - "!**/migrations/**"
+
+  # Extra review instructions for matching paths.
+  path_instructions:
+    # - path: "**/*.py"
+    #   instructions: "Follow PEP 8. Flag broad except clauses and missing type hints on public functions."
+    # - path: "pipelines/**"
+    #   instructions: "Check for idempotency and that retries cannot double-write data."
+    # - path: "**/*.sql"
+    #   instructions: "Flag queries without a WHERE clause on large tables and any SQL built by string concatenation."
+
+  auto_review:
+    enabled: true
+    drafts: false
+    # On new pushes, review only the new commits.
+    incremental: true
+    # Regexes for extra base branches to review (the default branch is always reviewed).
+    base_branches: []
+    ignore_title_keywords: ["WIP", "DO NOT REVIEW", "[skip review]"]
+    ignore_usernames: ["dependabot[bot]", "renovate[bot]"]
+    # Only review pull requests with one of these labels; "!label" skips a label.
+    labels: []
+
+knowledge:
+  # Files Sam reads from the base branch as team guidelines.
+  guideline_files:
+    - CONTRIBUTING.md
+    - AGENTS.md
+    - CLAUDE.md
+    - .github/copilot-instructions.md
+    - .cursorrules
+    - docs/CODING_GUIDELINES.md
+  max_guideline_chars: 20000
+
+chat:
+  enabled: true
+  # The mention Sam answers to in comments.
+  trigger: "@sam"
+  # Let people outside the organization or collaborators run commands (costs your API credit).
+  allow_non_members: false

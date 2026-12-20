@@ -1,0 +1,75 @@
+name: Sam code reviewer
+description: AI pull request reviews with a summary, inline comments, suggested fixes and @sam chat.
+author: Sam contributors
+branding:
+  icon: eye
+  color: purple
+
+inputs:
+  anthropic_api_key:
+    description: Anthropic API key. Pass it from a repository or organization secret. Leave empty when you use Amazon Bedrock or an OpenAI-compatible gateway.
+    required: false
+    default: ""
+  github_token:
+    description: Token Sam uses to read the pull request and post comments.
+    required: false
+    default: ${{ github.token }}
+  config_path:
+    description: Path of Sam's config file in the repository, read from the base branch.
+    required: false
+    default: .sam.yaml
+  pr_number:
+    description: Pull request to review when the workflow is started by hand (workflow_dispatch).
+    required: false
+    default: ""
+  dry_run:
+    description: Set to "true" to print what Sam would post instead of posting it.
+    required: false
+    default: "false"
+  extras:
+    description: Optional extras to install, for example "bedrock" when you use Amazon Bedrock.
+    required: false
+    default: ""
+  python_version:
+    description: Python version used to run Sam.
+    required: false
+    default: "3.12"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python_version }}
+
+    - name: Install Sam
+      shell: bash
+      env:
+        SAM_ACTION_PATH: ${{ github.action_path }}
+        SAM_EXTRAS: ${{ inputs.extras }}
+      run: |
+        target="$SAM_ACTION_PATH"
+        if [ -n "$SAM_EXTRAS" ]; then
+          case "$SAM_EXTRAS" in
+            *[!a-z0-9,_-]*) echo "::error::extras may only hold letters, digits, commas, - and _"; exit 1 ;;
+          esac
+          target="$SAM_ACTION_PATH[$SAM_EXTRAS]"
+        fi
+        python -m pip install --quiet --disable-pip-version-check "$target"
+
+    - name: Review
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+        SAM_INPUT_ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+        SAM_CONFIG_PATH: ${{ inputs.config_path }}
+        SAM_PR_NUMBER: ${{ inputs.pr_number }}
+        SAM_DRY_RUN: ${{ inputs.dry_run }}
+      run: |
+        # Only set the key when one was passed, so a job-level ANTHROPIC_API_KEY still works.
+        if [ -n "$SAM_INPUT_ANTHROPIC_API_KEY" ]; then
+          export ANTHROPIC_API_KEY="$SAM_INPUT_ANTHROPIC_API_KEY"
+        fi
+        unset SAM_INPUT_ANTHROPIC_API_KEY
+        sam action
