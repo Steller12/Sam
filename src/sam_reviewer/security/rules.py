@@ -46,7 +46,7 @@ TF = ("*.tf", "*.tf.json", "*.hcl")
 ANY: tuple[str, ...] = ()
 
 TEST_PATH_RE = re.compile(
-    r"(^|/)(tests?|spec|specs|__tests__|__mocks__|testdata|fixtures?|e2e|examples?|docs?_src|docs?)/"
+    r"(^|/)(tests?|spec|specs|__tests__|__mocks__|testdata|fixtures?|e2e|examples?|docs?_src|docs?|unittest|testutils?|testing)/"
     r"|(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$"
     r"|\.(test|spec)\.[a-z]+$|_test\.go$|Test\.java$|Tests?\.cs$"
 )
@@ -116,6 +116,10 @@ SQL_SHAPE = (
 )
 # Schema migrations interpolate table and column names they define themselves.
 MIGRATIONS = ("**/migrations/**", "**/alembic/**", "**/migrate/**")
+# Every interpolated value is a table, column or alias name (or an escaped identifier):
+# the schema, not user input. Values still need parameters, so a single other value breaks this.
+SQL_IDENT_ONLY = r'''^(?=.*[$#]\{)(?!.*(?:["'`]\s*(?:\+|%|\.(?!\w+\())|\+\s*["'`]|\.format\(|\$[A-Za-z_]))(?:[^$#{]|\$(?!\{)|#(?!\{)|\{(?!\w)|[\$#]\{\s*(?:[\w.]*(?:[Tt]able|TABLE|[Cc]olumn|COLUMN|[Aa]lias|[Pp]refix|PREFIX|[Ss]chema|SCHEMA|[Ii]dentifier|[Ff]ield|[Ii]ndex)\w*(?:\(\))?|\w*(?:escape|quote)\w*\.?\w*\([^()]*\)|[A-Z][A-Z0-9_]{2,})\s*\})*$'''
+
 
 
 def _re(p: str, flags: int = 0) -> re.Pattern[str]:
@@ -152,7 +156,8 @@ RULES: list[Rule] = [
         _re(r"(?<![\w.$])(?:eval|exec|execfile|instance_eval|class_eval|create_function)\s*\(|\bnew\s+Function\s*\("),
         "If any part of the evaluated string comes from a user, file or network, the attacker runs arbitrary code in your process.",
         "Remove the eval. Parse data with `json`/`ast.literal_eval`, or map allowed names to functions explicitly.",
-        unless=_re(r"literal_eval|\.eval\(|evaluate\(|exec\(\s*\)|\bexecSync\b|re\.exec|\.exec\("),
+        unless=_re(r"literal_eval|\.eval\(|evaluate\(|exec\(\s*\)|\bexecSync\b|re\.exec|\.exec\(|\bawait\s+exec\(|(?:async|function|def)\s+exec\("
+                   r"|\bexec\(\s*\w+\s*:\s*\w|(?<![\w.$])(?:eval|exec)\(\s*([\"'])[^\"'`{$]*\1\s*\)"),
         bad=(("a.py", "result = eval(expr)"), ("a.js", "const f = new Function('a', body)"), ("a.php", "eval($code);")),
         good=(("a.py", "model.eval()"), ("a.py", "ast.literal_eval(text)"), ("a.js", "regex.exec(s)")),
     ),
@@ -171,7 +176,7 @@ RULES: list[Rule] = [
         ),
         "An attacker who controls an interpolated value can close the quote and add their own SQL: read other users' data, bypass login, or drop tables (sqlmap automates this).",
         "Use parameters: `cur.execute(\"SELECT * FROM t WHERE id = %s\", (id,))`, `db.query('... WHERE id = $1', [id])`, `PreparedStatement.setString`. Table or column names must come from an allow-list.",
-        unless=_re(r"\b(?:sql\.Identifier|quote_ident|escape_identifier)\b"),
+        unless=_re(r"\b(?:sql\.Identifier|quote_ident|escape_identifier)\b|" + SQL_IDENT_ONLY),
         exclude_files=MIGRATIONS,
         bad=(
             ("a.py", "cur.execute(f\"SELECT * FROM users WHERE name = '{name}'\")"),
@@ -195,7 +200,8 @@ RULES: list[Rule] = [
         ),
         "The query text is assembled from variables. If any of them comes from a user, they can rewrite the query (SQL injection).",
         "Keep the SQL constant and pass values as bound parameters.",
-        unless=_re(r"\$\d|\?|%s|:\w+\b(?!//)"),
+        unless=_re(r"\$\d|\?|%s|:\w+\b(?!//)|" + SQL_IDENT_ONLY),
+        exclude_files=MIGRATIONS,
         bad=(
             ("a.php", "$query  = \"SELECT first_name FROM users WHERE user_id = '$id';\";"),
             ("a.java", "String q = \"SELECT * FROM users WHERE name = '\" + name + \"'\";"),
@@ -483,7 +489,9 @@ RULES: list[Rule] = [
         unless=_re(r"compare_digest|timingSafeEqual|ConstantTimeCompare|isEqual|[!=]==?\s*(?:None|null|undefined|true|false|True|False|0|''|\"\")\b|len\(|\.length"
                    r"|[!=]==?\s*[\w.]*\b[A-Z][A-Z0-9_]{2,}\s*(?:$|[):;&|])"
                    r"|\.(?:where|filter|filter_by|join|outerjoin|on|some|find|filter)\(|(?i:(?:token|secret|key|signature)_?(?:id|ids|type|name|prefix|count|len|state|status|kind|source|generation|calls|version|hash|hashes)\b)"
-                   r"|[!=]==?\s*[\"'][a-z_ -]{0,40}[\"']|[\"'][a-z_ -]{0,40}[\"']\s*[!=]==?|\.id\b|\bstate\b"),
+                   r"|[!=]==?\s*[\"'][a-z_ -]{0,40}[\"']|[\"'][a-z_ -]{0,40}[\"']\s*[!=]==?|\.id\b|\bstate\b"
+                   r"|(?i:(?:request|execution|fencing|stop\w*|loading|lease|run|job|sequence|seq|cancel\w*|abort|page|cursor|continuation|next|sync|render|generation|version|poll\w*|load|fetch|refresh|nonce_?count)_?token)"),
+        exclude_files=("*.vue", "*.svelte", "*.jsx", "*.tsx", "**/frontend/**", "**/components/**", "**/composables/**", "**/client/**"),
         bad=(("a.py", "if signature == expected_sig:"), ("a.js", "if (token === storedToken) {")),
         good=(("a.py", "if hmac.compare_digest(signature, expected_sig):"), ("a.py", "if token is None:")),
     ),

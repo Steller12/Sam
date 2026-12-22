@@ -196,3 +196,80 @@ def test_full_text_rejected_when_lines_disagree():
     fp = parse_git_diff(diff)[0]
     assert not attach_full_text(fp, "print(2)\n")
     assert fp.full_text is None
+
+
+def _kinds(path, src):
+    from sam_reviewer.security.flow import analyze
+
+    return [h.kind for h in analyze(path, list(enumerate(src.splitlines(), 1))) if not h.kind.startswith("clear")]
+
+
+def test_response_body_needs_text():
+    src = (
+        "from flask import request, Response\n"
+        "def view():\n"
+        "    data = request.args.get('q')\n"
+        "    obj = build(data)\n"
+        "    if a:\n"
+        "        return Response(status=obj.status)\n"
+        "    return Response('<p>' + data)\n"
+    )
+    assert _kinds("app.py", src) == ["xss"]
+    js = "app.get('/', (req, res) => {\n  const r = make(req.body);\n  res.send(r);\n  res.send(`hi ${req.query.n}`);\n});\n"
+    assert _kinds("a.js", js) == ["xss"]
+
+
+def test_allow_list_guard_inside_block_only():
+    src = (
+        "def view(request):\n"
+        "    nxt = request.GET.get('next')\n"
+        "    if url_has_allowed_host_and_scheme(nxt, request.get_host()):\n"
+        "        return redirect(nxt)\n"
+        "    return redirect(nxt)\n"
+    )
+    hits = [h for h in __import__('sam_reviewer.security.flow', fromlist=['analyze']).analyze("v.py", list(enumerate(src.splitlines(), 1))) if h.kind == "redirect"]
+    assert [h.line for h in hits] == [5]
+
+
+def test_failed_check_replaces_value():
+    src = (
+        "def view(request):\n"
+        "    url = request.POST['return_url']\n"
+        "    if not url_has_allowed_host_and_scheme(url, request.get_host()):\n"
+        "        url = settings.LOGIN_REDIRECT_URL\n"
+        "    return redirect(url)\n"
+    )
+    assert _kinds("v.py", src) == []
+
+
+def test_named_routes_and_same_page_urls():
+    rb = "def create\n  redirect_to new_session_path(params.permit(:invite))\n  redirect_to params[:back]\nend\n"
+    assert _kinds("c.rb", rb) == ["redirect"]
+    js = (
+        "function go(label) {\n"
+        "  const url = new URL(window.location.href);\n"
+        "  url.searchParams.set('labels', label);\n"
+        "  window.location.assign(url);\n"
+        "  const next = url.searchParams.get('next');\n"
+        "  window.location.assign(next);\n"
+        "}\n"
+    )
+    assert _kinds("a.js", js) == ["redirect"]
+
+
+def test_server_replies_are_not_request_data():
+    js = (
+        "async function load() {\n"
+        "  const params = new URLSearchParams(window.location.search);\n"
+        "  const resp = await GET(`/list?${params}`);\n"
+        "  const html = await resp.text();\n"
+        "  box.innerHTML = html;\n"
+        "  box.innerHTML = params.get('x');\n"
+        "}\n"
+    )
+    assert _kinds("a.js", js) == ["xss"]
+
+
+def test_ruby_send_checks_method_name_only():
+    rb = "def update\n  account.send(update_method, params)\n  account.send(params[:m])\nend\n"
+    assert _kinds("s.rb", rb) == ["code"]

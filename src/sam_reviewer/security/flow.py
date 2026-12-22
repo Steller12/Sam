@@ -72,7 +72,8 @@ SANITIZER = re.compile(
     r"|(?:shlex|pipes)\.quote|escapeshellarg|escapeshellcmd|secure_filename|(?:os\.path\.|path\.|filepath\.)?(?:basename|Base)"
     r"|htmlspecialchars|htmlentities|strip_tags|sanitize\w*|bleach\.clean|clean_html|DOMPurify\.sanitize|xss\.\w+"
     r"|jsonify|json\.dumps|JSON\.stringify|\w*dump_response|model_dump\w*|jsonable_encoder|to_json\w*|re\.escape|regexp\.QuoteMeta|Pattern\.quote|ESAPI\.\w+(?:\(\))?\.\w+|Encode\.\w+"
-    r"|(?:hashlib|bcrypt|crypto)\.\w+|base64\.\w*encode\w*|Base64\.\w*[Ee]ncode\w*|filter_var|\w*safe_url\w*|url_has_allowed_host_and_scheme)\s*\("
+    r"|(?:hashlib|bcrypt|crypto)\.\w+|base64\.\w*encode\w*|Base64\.\w*[Ee]ncode\w*|filter_var|\w*safe_url\w*|url_has_allowed_host_and_scheme"
+    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*)\s*\("
 )
 
 # ------------------------------------------------------------------ sinks
@@ -83,6 +84,7 @@ class Sink:
     first_arg: bool = False  # only the first argument matters (the query text, URL or command)
     needs: re.Pattern[str] | None = None  # the file must mention this (e.g. ldap) for the sink to count
     string_arg: bool = False  # the first argument must be a string literal being built
+    body: bool = False  # a response body: only text counts (objects and bytes are sent as JSON or files)
 
 
 def _s(kind: str, pattern: str, **kw) -> Sink:
@@ -104,7 +106,8 @@ SINKS: dict[str, list[Sink]] = {
         _s("cmd", r"\bsubprocess\.(?:call|run|Popen|check_output|check_call)\((?=[^)]*shell\s*=\s*True)", first_arg=True),
         _s("cmd", r"\bsubprocess\.(?:call|run|Popen|check_output|check_call)\(\s*(?![\[(])", first_arg=True),
         _s("path", r"(?<![\w.])open\(|\b(?:io|codecs)\.open\(|\bos\.(?:remove|unlink|rmdir|removedirs|rename|replace|listdir|scandir|makedirs|mkdir|chmod|chown|truncate)\(|\bshutil\.(?:copy\w*|move|rmtree)\(|\bsend_file\(|\bFileResponse\(|\bpathlib\.Path\(|(?<![\w.])Path\(", first_arg=True),
-        _s("xss", r"\b(?:make_response|HttpResponse|HTMLResponse|render_template_string|Markup|mark_safe)\(|(?<![\w.])Response\("),
+        _s("xss", r"\b(?:make_response|HttpResponse|HTMLResponse)\(|(?<![\w.])Response\(", body=True),
+        _s("xss", r"\b(?:render_template_string|Markup|mark_safe)\("),
         _s("redirect", r"\b(?:redirect|HttpResponseRedirect|HttpResponsePermanentRedirect|RedirectResponse)\(", first_arg=True),
         _s("ssrf", r"\brequests\.(?:get|post|put|delete|head|patch|options|request)\(|\bhttpx\.(?:get|post|put|delete|head|patch|request|stream)\(|\burllib(?:\.request|2)?\.urlopen\(|(?<![\w.])urlopen\(|\burllib\.request\.Request\(|\.(?:urlopen|request)\(\s*['\"](?:GET|POST)", first_arg=True),
         _s("code", r"(?<![\w.])(?:eval|exec|compile)\(|\b(?:jinja2\.)?Template\(|\.from_string\("),
@@ -117,7 +120,8 @@ SINKS: dict[str, list[Sink]] = {
         _s("sql", r"\.(?:query|execute|raw|unsafe|\$queryRawUnsafe|\$executeRawUnsafe|sequelize\.query|whereRaw|orderByRaw|havingRaw)\(", first_arg=True, needs=re.compile(r"sql|knex|sequelize|pg\b|prisma|typeorm|database|\bdb\b", re.IGNORECASE)),
         _s("cmd", r"(?:child_process|cp|childProcess|\bshell)\.(?:exec|execSync)\(|(?<![\w.$])(?:exec|execSync)\(|\b(?:spawn|spawnSync|execFile|execFileSync)\((?=[^)]*shell\s*:\s*true)", first_arg=True),
         _s("path", r"\bfs(?:\.promises)?\.(?:readFile|readFileSync|createReadStream|writeFile|writeFileSync|createWriteStream|appendFile|appendFileSync|unlink|unlinkSync|rm|rmSync|readdir|readdirSync|stat|statSync|open|openSync|access)\(|\bres\.(?:sendFile|download)\(", first_arg=True),
-        _s("xss", r"\bres\.(?:send|write|end)\(|\.(?:innerHTML|outerHTML)\s*[+]?=|\bdocument\.write(?:ln)?\(|\.insertAdjacentHTML\(|dangerouslySetInnerHTML"),
+        _s("xss", r"\bres\.(?:send|write|end)\(", body=True),
+        _s("xss", r"\.(?:innerHTML|outerHTML)\s*[+]?=|\bdocument\.write(?:ln)?\(|\.insertAdjacentHTML\(|dangerouslySetInnerHTML"),
         _s("redirect", r"\bres\.redirect\(|(?<!const )(?<!let )(?<!var )\b(?:window\.)?location(?:\.href)?\s*=(?!=)(?!\s*(?:window\.)?location(?:\.href)?\s*;?\s*$)|\blocation\.(?:assign|replace)\(", first_arg=True),
         _s("ssrf", r"(?<![\w.])fetch\(|\baxios(?:\.(?:get|post|put|delete|head|patch|request))?\(|\bgot(?:\.\w+)?\(|\bhttps?\.(?:get|request)\(|\bneedle\(|\bsuperagent\.\w+\(", first_arg=True, needs=re.compile(r"\breq(?:uest)?\.(?:query|body|params)")),
         _s("code", r"(?<![\w.])eval\(|\bnew\s+Function\(|\bvm\.(?:runIn\w+|Script)\(|\bsetTimeout\(\s*(?![\w.]*\s*(?:,|\)))(?!\s*(?:function|\(|async))"),
@@ -152,7 +156,8 @@ SINKS: dict[str, list[Sink]] = {
         _s("path", r"\bFile\.(?:open|read|write|delete|unlink|readlines|new)\(|\bsend_file\(|\bIO\.read\(", first_arg=True),
         _s("xss", r"\braw\(|\.html_safe\b|\brender\s+(?:html|inline):"),
         _s("redirect", r"\bredirect_to\b", first_arg=True),
-        _s("code", r"(?<![\w.])(?:eval|instance_eval|class_eval|module_eval)\(|\.(?:send|public_send|constantize)\("),
+        _s("code", r"(?<![\w.])(?:eval|instance_eval|class_eval|module_eval)\(|\.constantize\b"),
+        _s("code", r"\.(?:send|public_send)\(", first_arg=True),
         _s("deser", r"\bMarshal\.load\(|\bYAML\.(?:load|unsafe_load)\(|\bOj\.load\("),
         _s("ssrf", r"\bNet::HTTP\.(?:get|get_response|post_form)\(|\bURI\.open\(|\bHTTParty\.\w+\(|\bFaraday\.\w+\(|\bRestClient\.\w+\(", first_arg=True),
     ],
@@ -353,10 +358,23 @@ VALIDATES = re.compile(
     r"\bnot\s+in\b|\bin\s*[\[\(\{]|\bin\s+[A-Z][A-Z_]{2,}\b|\.(?:startswith|endswith|startsWith|endsWith|match|matches|fullmatch|isdigit|isalnum|isalpha|isnumeric|isdecimal|isidentifier|test|includes|contains|containsKey|has|hasPrefix|HasPrefix|HasSuffix)\("
     r"|\bre\.(?:match|fullmatch|search)\(|\bregexp\.MatchString\(|\bpreg_match\(|\bin_array\(|\bctype_\w+\(|\bfilter_var\("
     r"|[\"'][^\"'\s]{1,3}[\"']\s+in\s+[\w.]+|\b(?:is_?valid\w*|isValid\w*|is_?safe\w*|isSafe\w*|is_?allowed\w*|isAllowed\w*|validate\w*)\(|\b(?:ALLOWED|ALLOWLIST|WHITELIST)\w*|\ballow(?:ed)?_?(?:list|hosts|values|names)\b"
+    r"|\burl_has_allowed_host_and_scheme\(|\bis_?(?:[Ss]ite|[Ll]ocal|[Ii]nternal|[Rr]elative|[Ss]ame)\w*\("
 )
+# An allow-list check: inside `if is_safe(x):` (or `x in ALLOWED`), x is safe.
+POS_VALIDATES = re.compile(
+    r"\b(?:is_?valid\w*|isValid\w*|is_?safe\w*|isSafe\w*|is_?allowed\w*|isAllowed\w*|validate\w*|url_has_allowed_host_and_scheme)\("
+    r"|\bis_?(?:[Ss]ite|[Ll]ocal|[Ii]nternal|[Rr]elative|[Ss]ame)\w*\(|(?<!not)\s+in\s+[A-Z][A-Z_]{2,}\b|(?<!not)\s+in\s*[\[\(\{]"
+    r"|\bin_array\(|\b(?:ALLOWED|ALLOWLIST|WHITELIST)\w*\.(?:includes|contains|has|containsKey)\(|\][\s)]*\.includes\("
+)
+NEGATED = re.compile(r"\bnot\b|!(?!=)|[=!]=+\s*(?:false|False|None|nil|null)\b")
 LEAVES = re.compile(r"^\s*(?:return\b|raise\b|throw\b|abort\(|continue\b|break\b|exit\b|die\b|http\.Error\(|halt\b|redirect_to\b|head\s+:)")
 # Calls whose result is data from elsewhere (rows, nodes, command output), not the request.
 RESULT_KINDS = {"sql", "xpath", "ldap", "cmd", "ssrf"}
+FETCHED = {
+    "js": re.compile(r"(?<![\w$.])(?:fetch|GET|POST|PUT|PATCH|DELETE|request)\(|\baxios(?:\.\w+)?\(|\$\.(?:ajax|get|post|getJSON)\(|\.(?:text|json|blob|arrayBuffer|formData)\(\)"),
+}
+# A URL built from the page's own address (only its query or hash changed) stays on the same site.
+SAME_ORIGIN_RHS = re.compile(r"^\s*(?:new\s+URL\(\s*)?(?:window\.)?location\.(?:href|pathname|origin)\s*\)?\s*;?\s*$|^\s*new\s+URL\(\s*document\.URL\s*\)\s*;?\s*$")
 STORE_INTO = re.compile(r"(?<![\w$.])(\$?[\w$]+)\s*(?:\[[^\]]*\]|(?:\.|->)[\w$]+)+\s*(?:[-+*/|&.]|<<|>>)?=(?!=)")
 STRINGY = re.compile(
     r"^\s*\(?\s*[fFrRbBuU]{0,2}[\"'`]|[\"'`]\s*(?:\+|%|\.(?!\w+\())|(?:\+|\.)\s*[fFrRbBuU]{0,2}[\"'`]|[\"']\.(?:format|join)\("
@@ -364,7 +382,9 @@ STRINGY = re.compile(
 )
 # A lookup by key returns a stored record, not the request value itself.
 LOOKUP = re.compile(
-    r"\b(?:\w+_by_\w+|get_by_\w+|findBy\w+|findById|findOne|findByPk|find_one|get_object_or_404|get_or_404|first_or_404|get_list_or_404|getById|getOne)\s*\("
+    r"\b(?:\w+_by_\w+|get_by_\w+|findBy\w+|findById|findOne|findByPk|find_one|get_object_or_404|get_or_404|first_or_404|get_list_or_404|getById|getOne"
+    r"|[A-Z]\w*(?:DAO|Dao|Repository|Repo)\.\w+|objects\.(?:get|filter|get_or_create|select_related|prefetch_related)|query\.(?:get|filter_by|filter)"
+    r"|find(?:Unique|First|Many|All)\w*)\s*\(|\.get\(\s*(?:pk|id)\s*="
 )
 FIXED_TARGET = re.compile(r"[\w}\]][/?#=&]|^[\"'`]?[/?#=&]\w")
 KEYED_LHS = re.compile(r"^\s*(?P<base>\$?[\w$]+)\[\s*(?P<q>[\"'])(?P<key>[^\"']+)(?P=q)\s*\]\s*$")
@@ -382,6 +402,9 @@ class _State:
     keyed_safe: set[tuple[str, str]] = field(default_factory=set)  # dict entries known to hold safe values
     first_indent: dict[str, int] = field(default_factory=dict)  # indent of a name's first assignment
     text: set[str] = field(default_factory=set)  # names holding text built from string pieces
+    scoped: list[tuple[int, dict[str, tuple[int, int]]]] = field(default_factory=list)  # (if indent, taint set aside inside it)
+    same_origin: set[str] = field(default_factory=set)  # JS URLs built from the page's own address
+    page_only: set[str] = field(default_factory=set)  # JS names tainted only by the page's own full address
 
     def names_re(self) -> re.Pattern[str] | None:
         if not self.tainted:
@@ -446,7 +469,7 @@ def _logical_lines(lines: list[tuple[int, str]], braces: bool = True):
         parts, nos = [text], [no]
         depth = _depth(text, braces)
         j = i + 1
-        while j < len(lines) and j - i < 12 and (
+        while j < len(lines) and j - i < 12 and not (not braces and BLOCK_OPEN.search(STRING_RE.sub('""', parts[-1]))) and (
             depth > 0
             or (not braces and lines[j][1].lstrip().startswith(".") and not lines[j][1].lstrip().startswith(".."))
             or (not braces and CONTINUES.search(STRING_RE.sub('""', parts[-1])))
@@ -462,6 +485,8 @@ def _logical_lines(lines: list[tuple[int, str]], braces: bool = True):
         i = j
 
 
+# A line that opens a code block (a callback, a function, an if): what follows is new statements.
+BLOCK_OPEN = re.compile(r"(?:\)|=>|->|\belse|\btry|\bdo|\bfinally|\bclass\b[^{]*)\s*\{\s*$")
 INTERP = re.compile(r"\$\{([^}]*)\}|#\{([^}]*)\}")
 FSTRING = re.compile(r"\b[fF][rR]?(\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*')")
 NOT_NAMES = {
@@ -518,6 +543,21 @@ def _code_only(expr: str, lang: str) -> str:
     return "".join(out)
 
 
+PAGE_ADDRESS = re.compile(r"\b(?:window\.)?location\.(?:href|pathname)\b|\bdocument\.URL\b")
+PICKS_PART = re.compile(r"location\.(?:search|hash)|URLSearchParams|\.(?:searchParams|search|hash|get|split|slice|substring|substr|match|replace|exec)\b|\[")
+
+
+def _page_only(expr: str, st: "_State", source: re.Pattern[str], names: re.Pattern[str] | None) -> bool:
+    """True when the only request data in `expr` is the page's own whole address (same site)."""
+    if PICKS_PART.search(expr):
+        return False
+    srcs = [m.group(0) for m in source.finditer(expr)]
+    if any(not PAGE_ADDRESS.search(x) for x in srcs):
+        return False
+    used = set(names.findall(expr)) if names else set()
+    return bool(srcs or used) and used <= st.page_only
+
+
 def _indent(text: str) -> int:
     return len(text) - len(text.lstrip())
 
@@ -562,7 +602,7 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                     for p in re.split(r",", params.split(")")[0]):
                         name = p.split(":")[0].split("=")[0].strip().lstrip("*")
                         if name and name not in ("self", "cls", "request", "req") and "Depends(" not in p:
-                            st.tainted[name] = (nos[0], ind + 1)
+                            st.tainted[name] = (nos[0], ind + 4)
             if lang == "java":
                 for m in JAVA_PARAM.finditer(text):
                     st.tainted[m.group(1)] = (nos[0], 0)
@@ -572,6 +612,10 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
             for m in JAVA_PARAM.finditer(text):
                 st.tainted.setdefault(m.group(1), (nos[0], 0))
 
+        while st.scoped and ind <= st.scoped[-1][0]:
+            for n, t in st.scoped.pop()[1].items():
+                st.tainted.setdefault(n, t)
+                st.safe.discard(n)
         names = st.names_re()
 
         def tainted_in(expr: str) -> int | None:
@@ -607,6 +651,9 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
         def tainted_names(expr: str) -> set[str]:
             return set(names.findall(_code_only(strip_sanitized(expr), lang))) if names else set()
 
+        def guard_names(cond: str) -> set[str]:
+            return set(names.findall(_code_only(cond, lang))) if names else set()
+
         def all_safe(expr: str) -> bool:
             e = strip_sanitized(expr)
             if st.keyed_safe:
@@ -616,8 +663,16 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
 
         # --- an `if` that validates a value and leaves early makes it safe afterwards
         gm = (GUARD_IF.get(lang) or GUARD_IF_BRACE).match(text)
-        if gm and names and VALIDATES.search(gm.group("cond")):
-            guarded = tainted_names(gm.group("cond"))
+        positive = bool(gm and POS_VALIDATES.search(gm.group("cond")) and not NEGATED.search(gm.group("cond")))
+        if gm and names and positive:
+            # inside `if is_safe(x):` x is safe; the taint comes back after the block
+            aside = {n: st.tainted.pop(n) for n in guard_names(gm.group("cond")) if n in st.tainted}
+            if aside:
+                st.scoped.append((ind, aside))
+                st.safe |= set(aside)
+                names = st.names_re()
+        elif gm and names and VALIDATES.search(gm.group("cond")):
+            guarded = guard_names(gm.group("cond"))
             leaves = bool(LEAVES.match(gm.group("body") or ""))
             if not leaves:
                 for _, nxt in logical[idx + 1:idx + 5]:
@@ -627,6 +682,10 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                         break
                     if LEAVES.match(nxt):
                         leaves = True
+                        break
+                    rm = assign.match(nxt)
+                    if rm and set(_lhs_names(rm.group("lhs"), lang)) & guarded and tainted_in(rm.group("rhs")) is None:
+                        leaves = True  # `if not valid(x): x = DEFAULT`
                         break
             if guarded and leaves:
                 for n in list(guarded):
@@ -659,12 +718,24 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                 continue  # file contents in memory, not a path
             if sink.kind == "xss" and re.search(r"\b(?:content_type|mimetype|media_type)\s*=\s*(?![^,)]*html)", seg):
                 continue  # not served as HTML
+            if sink.body:
+                if json_api:
+                    continue  # REST frameworks serialize the body as JSON
+                body = _first_arg(seg)
+                if not (STRINGY.search(body) or source.search(body) or any(n in st.text for n in re.findall(r"[\w$]+", body))):
+                    continue  # an object, bytes or a status: sent as JSON or a file, not an HTML page
+            if sink.kind == "redirect" and lang == "rb" and re.match(r"\s*(?:redirect_to\b)?\s*\(?\s*\w+_(?:path|url)\b", arg):
+                continue  # a named route of the app itself
+            if sink.kind == "redirect" and st.same_origin and re.fullmatch(r"\s*([\w$]+)(?:\.(?:href|pathname)|\.toString\(\))?\s*", arg) and arg.strip().split(".")[0] in st.same_origin:
+                continue  # the page's own address with a changed query
             origin = tainted_in(arg)
             if origin is not None and sink.kind == "redirect":
                 pm = source.search(arg) or (names.search(arg) if names else None)
                 prefix = re.sub(r"^\s*[fF]?", "", arg[:pm.start()] if pm else "")
                 if FIXED_TARGET.search(prefix):
                     origin = None  # the host and path are fixed; request data only fills the query
+                if lang == "js" and origin is not None and _page_only(arg, st, source, names):
+                    origin = None  # the page's own address: going back to it stays on the site
             if origin is None:
                 if all_safe(arg):
                     hits.append(FlowHit("clear:" + sink.kind, nos[0], nos[0], ""))
@@ -719,11 +790,25 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                 elif am.group("op") != "+=":
                     st.text.discard(n)
             origin = tainted_in(rhs)
-            if origin is not None and (any(sk.kind in RESULT_KINDS and sk.pattern.search(rhs) for sk in all_sinks) or LOOKUP.search(rhs)):
-                origin = None  # query rows, stored records, command output: not request data
+            if origin is not None and (any(sk.kind in RESULT_KINDS and sk.pattern.search(rhs) for sk in all_sinks) or LOOKUP.search(rhs)
+                                       or (lang in FETCHED and FETCHED[lang].search(rhs))):
+                origin = None  # query rows, stored records, command output, server replies: not request data
+            if lang == "js":
+                for n in lhs_names:
+                    if SAME_ORIGIN_RHS.match(rhs):
+                        st.same_origin.add(n)
+                    elif am.group("op") == "=" and not re.search(r"\.(?:search|hash)\s*$", am.group("lhs")):
+                        st.same_origin.discard(n)
+                if re.search(r"\.(?:search|hash)\s*$", am.group("lhs")):
+                    origin = None  # a URL's query or hash: the site it points to is unchanged
             if origin is not None:
                 from_names = tainted_names(rhs)
+                page = lang == "js" and _page_only(rhs, st, source, names)
                 for n in lhs_names:
+                    if page:
+                        st.page_only.add(n)
+                    else:
+                        st.page_only.discard(n)
                     st.tainted[n] = (origin, ind)
                     st.parents[n] = from_names - {n}
                     st.safe.discard(n)
