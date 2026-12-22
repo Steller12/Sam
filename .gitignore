@@ -12,3 +12,5 @@ dist/
 htmlcov/
 .env
 .env.*
+eval/ai-review/.cache/
+ai-review-results.json

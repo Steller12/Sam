@@ -131,3 +131,13 @@ def test_openai_compatible_errors():
     p = OpenAICompatibleProvider("http://gw", "m", None, http=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
     with pytest.raises(LLMError, match="HTTP 500"):
         p.complete_text("s", "u")
+
+
+def test_token_usage_is_added_up_across_requests():
+    m = msg('{"ok": true}')
+    m.usage = SimpleNamespace(input_tokens=1200, output_tokens=300, cache_read_input_tokens=0, cache_creation_input_tokens=None)
+    client, _, _ = fake_client(m)
+    p = AnthropicProvider(client, "claude-opus-5-5")
+    p.complete_json("s", "u", {"type": "object"})
+    p.complete_json("s", "u", {"type": "object"})
+    assert p.usage["input_tokens"] == 2400 and p.usage["output_tokens"] == 600 and p.usage["requests"] == 2

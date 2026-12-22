@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any
 
 from ..config import Config
@@ -48,6 +49,15 @@ class AnthropicProvider:
         # Server-side fallbacks exist on the Claude API only.
         self.use_fallbacks = fallbacks and platform == "anthropic" and model in FALLBACK_MODELS
         self.name = platform
+        # Tokens used by this provider so far, for cost reports (for example the AI review test).
+        self.usage: dict[str, int] = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "requests": 0,
+        }
+        self._usage_lock = threading.Lock()
 
     @classmethod
     def from_config(cls, config: Config) -> "AnthropicProvider":
@@ -139,6 +149,7 @@ class AnthropicProvider:
             # Includes a failed Workload Identity Federation exchange.
             raise LLMError(f"Could not sign in to the Claude API: {exc}") from exc
 
+        self._add_usage(getattr(message, "usage", None))
         if message.stop_reason == "refusal":
             details = getattr(message, "stop_details", None)
             category = getattr(details, "category", None) if details else None
@@ -151,6 +162,16 @@ class AnthropicProvider:
         if not texts:
             raise LLMError("The model returned no text.")
         return "".join(texts)
+
+    def _add_usage(self, usage: Any) -> None:
+        with self._usage_lock:
+            self.usage["requests"] += 1
+            if usage is None:
+                return
+            for key in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
+                value = getattr(usage, key, None)
+                if isinstance(value, int):
+                    self.usage[key] += value
 
     def complete_json(self, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
         text = self._request(system, user, schema)

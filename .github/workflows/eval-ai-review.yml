@@ -1,0 +1,70 @@
+name: AI review test
+
+# Runs Sam on 50 known, fixed security bugs and reports how many it catches.
+# It spends Claude credit (roughly $8 to $20 with Claude Opus 5.5), so it only runs by hand:
+# Actions tab -> "AI review test" -> Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: How many cases to run (0 means all 50)
+        required: false
+        default: "0"
+      model:
+        description: Model to use (empty means Sam's default)
+        required: false
+        default: ""
+      effort:
+        description: Effort level (empty means Sam's default)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  # Lets the test sign in to your Claude Console account without an API key
+  # (Workload Identity Federation). See docs/setup.md.
+  id-token: write
+
+concurrency:
+  group: ai-review-test
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet .
+      - name: Run the test
+        env:
+          SAM_EVAL_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          CASES: ${{ inputs.cases }}
+          MODEL: ${{ inputs.model }}
+          EFFORT: ${{ inputs.effort }}
+        run: |
+          # Only set what was configured, so an empty secret doesn't hide the federation sign-in.
+          [ -n "$SAM_EVAL_KEY" ] && export ANTHROPIC_API_KEY="$SAM_EVAL_KEY"
+          unset SAM_EVAL_KEY
+          [ -n "$FEDERATION_RULE_ID" ] && export ANTHROPIC_FEDERATION_RULE_ID="$FEDERATION_RULE_ID"
+          [ -n "$ORGANIZATION_ID" ] && export ANTHROPIC_ORGANIZATION_ID="$ORGANIZATION_ID"
+          [ -n "$SERVICE_ACCOUNT_ID" ] && export ANTHROPIC_SERVICE_ACCOUNT_ID="$SERVICE_ACCOUNT_ID"
+          [ -n "$WORKSPACE_ID" ] && export ANTHROPIC_WORKSPACE_ID="$WORKSPACE_ID"
+          case "$CASES" in ''|*[!0-9]*) echo "::error::cases must be a number"; exit 1 ;; esac
+          args=(--cases "$CASES" --out ai-review-results.json)
+          [ -n "$MODEL" ] && args+=(--model "$MODEL")
+          [ -n "$EFFORT" ] && args+=(--effort "$EFFORT")
+          python eval/ai-review/run.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-review-results
+          path: ai-review-results.json
+          if-no-files-found: ignore

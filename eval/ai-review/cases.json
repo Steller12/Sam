@@ -1,0 +1,1799 @@
+{
+ "about": "Known, fixed security bugs from public GitHub advisories. Each case names the commit just before the fix and the lines the fix changed. The test fetches those files from GitHub when it runs; no third-party code is stored here.",
+ "cases": [
+  {
+   "id": "GHSA-3ppc-4f35-3m26",
+   "repo": "isaacs/minimatch",
+   "fix_commit": "2e111f3a79abc00fa73110195de2c0f2351904f5",
+   "vulnerable_commit": "1a62a2a667db92078811f2b7fc345737deded17a",
+   "cwe": [
+    "CWE-1333"
+   ],
+   "kind": "CWE-1333",
+   "ecosystem": "npm",
+   "summary": "minimatch has a ReDoS via repeated wildcards with non-matching literal in pattern",
+   "files": {
+    "src/ast.ts": [
+     [
+      633,
+      638
+     ],
+     [
+      640,
+      645
+     ],
+     [
+      658,
+      668
+     ]
+    ],
+    "src/index.ts": [
+     [
+      520,
+      526
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-59j8-776v-xxxg",
+   "repo": "nonebot/nonebot2",
+   "fix_commit": "b65b3b438c95894654fd9081139989c757bdc6c1",
+   "vulnerable_commit": "580d6bab36b03c3567163651080a26b7085a98e3",
+   "cwe": [
+    "CWE-1336"
+   ],
+   "kind": "CWE-1336",
+   "ecosystem": "PyPI",
+   "summary": "NoneBot Potential Information Leak in User-Constructed Message Templates",
+   "files": {
+    "nonebot/internal/adapter/template.py": [
+     [
+      20,
+      28
+     ],
+     [
+      36,
+      61
+     ],
+     [
+      167,
+      172
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-45gq-q4xh-cp53",
+   "repo": "vantage6/vantage6",
+   "fix_commit": "389f416c445da4f2438c72f34c3b1084485c4e30",
+   "vulnerable_commit": "eac19db737145d3ca987adf037a454fae0790ddd",
+   "cwe": [
+    "CWE-208"
+   ],
+   "kind": "CWE-208",
+   "ecosystem": "PyPI",
+   "summary": "vantage6 vulnerable to username timing attack",
+   "files": {
+    "vantage6-server/vantage6/server/globals.py": [
+     [
+      54,
+      56
+     ]
+    ],
+    "vantage6-server/vantage6/server/model/user.py": [
+     [
+      65,
+      70
+     ],
+     [
+      155,
+      161
+     ],
+     [
+      164,
+      178
+     ],
+     [
+      213,
+      218
+     ]
+    ],
+    "vantage6-server/vantage6/server/resource/common/auth_helper.py": [
+     [
+      1,
+      14
+     ],
+     [
+      40,
+      89
+     ],
+     [
+      91,
+      123
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-3mpf-rcc7-5347",
+   "repo": "honojs/hono",
+   "fix_commit": "92e65fbb6e5e7372650e7690dbd84938432d9e65",
+   "vulnerable_commit": "b38e40e21ab9fd1330b2b0d17d0e4cac78b37ab7",
+   "cwe": [
+    "CWE-22"
+   ],
+   "kind": "CWE-22",
+   "ecosystem": "npm",
+   "summary": "Hono vulnerable to Restricted Directory Traversal in serveStatic with deno",
+   "files": {
+    "deno_dist/middleware/serve-static/index.ts": [
+     [
+      30,
+      38
+     ]
+    ],
+    "src/middleware/serve-static/index.ts": [
+     [
+      30,
+      38
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-6fw5-9hq8-w87g",
+   "repo": "ardatan/graphql-tools",
+   "fix_commit": "3831a0661514c91d99971052f983552556880402",
+   "vulnerable_commit": "4efc4eff43a0f37faa8d6827a50749eceae8df05",
+   "cwe": [
+    "CWE-295"
+   ],
+   "kind": "CWE-295",
+   "ecosystem": "npm",
+   "summary": "GraphQL Tools: TLS Certificate Validation Disabled in Legacy GraphQL WebSocket Executor",
+   "files": {
+    "packages/executors/legacy-ws/src/index.ts": [
+     [
+      22,
+      27
+     ],
+     [
+      37,
+      43
+     ]
+    ],
+    "packages/loaders/url/src/index.ts": [
+     [
+      95,
+      100
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-3vhc-576x-3qv4",
+   "repo": "honojs/hono",
+   "fix_commit": "190f6e28e2ca85ce3d1f2f54db1310f5f3eab134",
+   "vulnerable_commit": "a48ef183d46c95053003dba4f107f95b5c637ffd",
+   "cwe": [
+    "CWE-347"
+   ],
+   "kind": "CWE-347",
+   "ecosystem": "npm",
+   "summary": "Hono JWK Auth Middleware has JWT algorithm confusion when JWK lacks \"alg\" (untrusted header.alg fall",
+   "files": {
+    "src/middleware/jwk/jwk.ts": [
+     [
+      10,
+      15
+     ],
+     [
+      24,
+      29
+     ],
+     [
+      54,
+      59
+     ],
+     [
+      132,
+      138
+     ]
+    ],
+    "src/utils/jwt/jwa.ts": [
+     [
+      21,
+      23
+     ]
+    ],
+    "src/utils/jwt/jwt.ts": [
+     [
+      6,
+      20
+     ],
+     [
+      179,
+      190
+     ],
+     [
+      199,
+      204
+     ],
+     [
+      225,
+      232
+     ]
+    ],
+    "src/utils/jwt/types.ts": [
+     [
+      75,
+      80
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-4255-c27h-62m5",
+   "repo": "RageAgainstThePixel/unity-cli",
+   "fix_commit": "8d4d67b23d7c5fd8f00df3f0f10bec2961c95342",
+   "vulnerable_commit": "89e73721495785c9dbdbd21c220f29c491fce77b",
+   "cwe": [
+    "CWE-352",
+    "CWE-532"
+   ],
+   "kind": "CWE-352",
+   "ecosystem": "npm",
+   "summary": "unity-cli Exposes Plaintext Credentials in Debug Logs (sign-package command)",
+   "files": {
+    "src/cli.ts": [
+     [
+      50,
+      56
+     ],
+     [
+      79,
+      84
+     ],
+     [
+      106,
+      112
+     ],
+     [
+      134,
+      139
+     ],
+     [
+      220,
+      226
+     ],
+     [
+      252,
+      258
+     ],
+     [
+      280,
+      286
+     ],
+     [
+      373,
+      379
+     ],
+     [
+      472,
+      478
+     ],
+     [
+      540,
+      546
+     ],
+     [
+      593,
+      599
+     ],
+     [
+      665,
+      671
+     ],
+     [
+      731,
+      737
+     ],
+     [
+      796,
+      801
+     ]
+    ],
+    "src/logging.ts": [
+     [
+      225,
+      230
+     ]
+    ],
+    "src/unity-editor.ts": [
+     [
+      191,
+      196
+     ],
+     [
+      264,
+      270
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-347q-26qq-h2p6",
+   "repo": "TryGhost/Ghost",
+   "fix_commit": "b41fe3f2c399cef058e6b487782a0b2263e86c03",
+   "vulnerable_commit": "58669d5c8b898f8b69c1287c2779b29ecc7eb918",
+   "cwe": [
+    "CWE-434",
+    "CWE-79"
+   ],
+   "kind": "CWE-434",
+   "ecosystem": "npm",
+   "summary": "Ghost: Stored XSS via Bookmark Card Images",
+   "files": {
+    "ghost/core/core/server/services/oembed/oembed-service.js": [
+     [
+      42,
+      47
+     ],
+     [
+      68,
+      73
+     ],
+     [
+      234,
+      239
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-33cr-m232-xqch",
+   "repo": "cosmos/ibc-go",
+   "fix_commit": "59987d52d959dc5876ffd4f307c9b33a52a43748",
+   "vulnerable_commit": "91dda01659676dfc15339a196b0750b6c808af93",
+   "cwe": [
+    "CWE-502"
+   ],
+   "kind": "CWE-502",
+   "ecosystem": "Go",
+   "summary": "cheqd-node affected by Non-deterministic JSON Unmarshalling of IBC Acknowledgement",
+   "files": {
+    "go.mod": [
+     [
+      4,
+      10
+     ]
+    ],
+    "modules/apps/transfer/ibc_module.go": [
+     [
+      189,
+      201
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-48p4-8xcf-vxj5",
+   "repo": "urllib3/urllib3",
+   "fix_commit": "7eb4a2aafe49a279c29b6d1f0ed0f42e9736194f",
+   "vulnerable_commit": "f05b1329126d5be6de501f9d1e3e36738bc08857",
+   "cwe": [
+    "CWE-601"
+   ],
+   "kind": "CWE-601",
+   "ecosystem": "PyPI",
+   "summary": "urllib3 does not control redirects in browsers and Node.js",
+   "files": {
+    "src/urllib3/contrib/emscripten/fetch.py": [
+     [
+      573,
+      578
+     ],
+     [
+      693,
+      698
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-24hm-wm2h-h8w7",
+   "repo": "iterasdev/peppol-py",
+   "fix_commit": "349a4bff8adb6205ea411bac8d7a06da0477abd7",
+   "vulnerable_commit": "e4d4b2bfb0ca6bb66144d26bd977633bb833d63f",
+   "cwe": [
+    "CWE-611"
+   ],
+   "kind": "CWE-611",
+   "ecosystem": "PyPI",
+   "summary": "Peppol-py is vulnerable to XXE attacks due to Saxon configuration",
+   "files": {
+    "src/peppol_py/validation.py": [
+     [
+      28,
+      33
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-2c47-m757-32g6",
+   "repo": "Shopify/ejson2env",
+   "fix_commit": "592b3ceea967fee8b064e70983e8cec087b6d840",
+   "vulnerable_commit": "b61be9c1229a34c393811279ce3c2b3454554399",
+   "cwe": [
+    "CWE-78"
+   ],
+   "kind": "CWE-78",
+   "ecosystem": "Go",
+   "summary": "Insufficient input sanitization in ejson2env ",
+   "files": {
+    "VERSION": [
+     [
+      1,
+      1
+     ]
+    ],
+    "exportfunctions.go": [
+     [
+      3,
+      48
+     ],
+     [
+      57,
+      68
+     ]
+    ],
+    "go.mod": [
+     [
+      1,
+      11
+     ]
+    ],
+    "go.sum": [
+     [
+      1,
+      3
+     ],
+     [
+      6,
+      13
+     ],
+     [
+      18,
+      27
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-3qxh-p7jc-5xh6",
+   "repo": "solidjs/solid",
+   "fix_commit": "b93956f28ed75469af6976a98728e313d0edd236",
+   "vulnerable_commit": "4d824b08d8534d2a079f9ca4c1ea980684c05582",
+   "cwe": [
+    "CWE-79"
+   ],
+   "kind": "CWE-79",
+   "ecosystem": "npm",
+   "summary": "Solid Lacks Escaping of HTML in JSX Fragments allows for Cross-Site Scripting (XSS)",
+   "files": {
+    "packages/solid/src/server/rendering.ts": [
+     [
+      29,
+      34
+     ],
+     [
+      304,
+      310
+     ],
+     [
+      376,
+      384
+     ],
+     [
+      585,
+      591
+     ],
+     [
+      623,
+      629
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-2vpq-fh52-j3wv",
+   "repo": "snowflakedb/snowflake-connector-python",
+   "fix_commit": "f3f9b666518d29c31a49384bbaa9a65889e72056",
+   "vulnerable_commit": "3769b43822357c3874c40f5e74068458c2dc79af",
+   "cwe": [
+    "CWE-89"
+   ],
+   "kind": "CWE-89",
+   "ecosystem": "PyPI",
+   "summary": "snowflake-connector-python vulnerable to SQL Injection in write_pandas",
+   "files": {
+    "src/snowflake/connector/cursor.py": [
+     [
+      875,
+      880
+     ],
+     [
+      910,
+      915
+     ],
+     [
+      958,
+      964
+     ],
+     [
+      1458,
+      1464
+     ]
+    ],
+    "src/snowflake/connector/pandas_tools.py": [
+     [
+      85,
+      93
+     ],
+     [
+      147,
+      158
+     ],
+     [
+      379,
+      392
+     ],
+     [
+      403,
+      411
+     ],
+     [
+      417,
+      426
+     ],
+     [
+      440,
+      451
+     ],
+     [
+      464,
+      475
+     ],
+     [
+      478,
+      487
+     ],
+     [
+      491,
+      499
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-66wr-7vmr-p5jq",
+   "repo": "payloadcms/payload",
+   "fix_commit": "56cd5cd050a57daebf33159e41e5ff9d4a45239c",
+   "vulnerable_commit": "099ef12e2682f076aa8e8d0ccb790536b4e1027f",
+   "cwe": [
+    "CWE-915"
+   ],
+   "kind": "CWE-915",
+   "ecosystem": "npm",
+   "summary": "Payload authentication token field handling issue",
+   "files": {
+    "packages/payload/src/auth/getFieldsToSign.ts": [
+     [
+      121,
+      141
+     ]
+    ],
+    "packages/payload/src/auth/jwt.ts": [
+     [
+      1,
+      5
+     ],
+     [
+      13,
+      19
+     ]
+    ],
+    "packages/payload/src/auth/strategies/jwt.ts": [
+     [
+      4,
+      16
+     ],
+     [
+      91,
+      119
+     ]
+    ],
+    "packages/payload/src/index.ts": [
+     [
+      1288,
+      1293
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-2g59-m95p-pgfq",
+   "repo": "Chainlit/chainlit",
+   "fix_commit": "ffc3cce648b343b933e10e85ee5805c7e02ab3bf",
+   "vulnerable_commit": "4a9492492a1a551fa8ae64412803410987a3d7a5",
+   "cwe": [
+    "CWE-918"
+   ],
+   "kind": "CWE-918",
+   "ecosystem": "PyPI",
+   "summary": "Chainlit contain a server-side request forgery (SSRF) vulnerability",
+   "files": {
+    "backend/chainlit/server.py": [
+     [
+      10,
+      16
+     ],
+     [
+      79,
+      84
+     ],
+     [
+      1053,
+      1059
+     ],
+     [
+      1064,
+      1070
+     ],
+     [
+      1077,
+      1082
+     ],
+     [
+      1088,
+      1094
+     ],
+     [
+      1099,
+      1115
+     ],
+     [
+      1126,
+      1131
+     ]
+    ],
+    "cypress/e2e/data_layer/main.py": [
+     [
+      72,
+      77
+     ],
+     [
+      192,
+      203
+     ]
+    ],
+    "cypress/e2e/data_layer/spec.cy.ts": [
+     [
+      1,
+      7
+     ],
+     [
+      145,
+      151
+     ],
+     [
+      191,
+      196
+     ],
+     [
+      233,
+      236
+     ]
+    ],
+    "cypress/support/testUtils.ts": [
+     [
+      9,
+      15
+     ],
+     [
+      24,
+      46
+     ],
+     [
+      95,
+      97
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-2pc9-4j83-qjmr",
+   "repo": "vllm-project/vllm",
+   "fix_commit": "78d13ea9de4b1ce5e4d8a5af9738fea71fb024e5",
+   "vulnerable_commit": "a307ac073432d3f224c58a54d363fa93f6a659f4",
+   "cwe": [
+    "CWE-94"
+   ],
+   "kind": "CWE-94",
+   "ecosystem": "PyPI",
+   "summary": "vLLM affected by RCE via auto_map dynamic module loading during model initialization",
+   "files": {
+    "vllm/model_executor/models/registry.py": [
+     [
+      887,
+      892
+     ],
+     [
+      899,
+      904
+     ]
+    ],
+    "vllm/transformers_utils/dynamic_module.py": [
+     [
+      2,
+      8
+     ],
+     [
+      13,
+      18
+     ],
+     [
+      30,
+      35
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-cjw9-ghj4-fwxf",
+   "repo": "nearform/fast-jwt",
+   "fix_commit": "b0be0ca161593836a153d5180ca5358ad9b5de94",
+   "vulnerable_commit": "18d25904e4617e8753526d1b3ab5a2cccdea726a",
+   "cwe": [
+    "CWE-1333"
+   ],
+   "kind": "CWE-1333",
+   "ecosystem": "npm",
+   "summary": "fast-jwt has a ReDoS when using RegExp in allowed* leading to CPU exhaustion during token verificati",
+   "files": {
+    "src/verifier.js": [
+     [
+      3,
+      8
+     ],
+     [
+      36,
+      41
+     ],
+     [
+      519,
+      524
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-662m-56v4-3r8f",
+   "repo": "getgrav/grav",
+   "fix_commit": "e37259527d9c1deb6200f8967197a9fa587c6458",
+   "vulnerable_commit": "3462d94d575064601689b236508c316242e15741",
+   "cwe": [
+    "CWE-1336",
+    "CWE-94"
+   ],
+   "kind": "CWE-1336",
+   "ecosystem": "Packagist",
+   "summary": "Grav is vulnerable to RCE via SSTI through Twig Sandbox Bypass",
+   "files": {
+    "system/src/Grav/Common/Security.php": [
+     [
+      264,
+      292
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-7rw5-9f7q-xj36",
+   "repo": "open-webui/open-webui",
+   "fix_commit": "993e74912199c66c522f08ec81abe31d76985e39",
+   "vulnerable_commit": "4c06b392da7b878c8bcc5e903bfcba5ba14e60e7",
+   "cwe": [
+    "CWE-208"
+   ],
+   "kind": "CWE-208",
+   "ecosystem": "PyPI",
+   "summary": "Open WebUI: Account enumeration via observable login timing discrepancy",
+   "files": {
+    "backend/open_webui/models/auths.py": [
+     [
+      8,
+      13
+     ],
+     [
+      142,
+      152
+     ]
+    ],
+    "backend/open_webui/utils/auth.py": [
+     [
+      162,
+      167
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-4h8q-hh2j-755w",
+   "repo": "ahujasid/blender-mcp",
+   "fix_commit": "30a3308446cd8f81a9446e5a2ed657c0d8d86072",
+   "vulnerable_commit": "584e892695deb28d8f09b258db981006bbb1b229",
+   "cwe": [
+    "CWE-22"
+   ],
+   "kind": "CWE-22",
+   "ecosystem": "PyPI",
+   "summary": "BlenderMCP path traversal in download_polyhaven_asset allows arbitrary file writes",
+   "files": {
+    "addon.py": [
+     [
+      821,
+      828
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-859w-52fx-hcm6",
+   "repo": "hitoshyamamoto/soapbar",
+   "fix_commit": "8daaf221c1a681e6656a580b01f89f155ad97200",
+   "vulnerable_commit": "ede42c3aa7678e2c717a19ff1efa97d0736f53a1",
+   "cwe": [
+    "CWE-295",
+    "CWE-347"
+   ],
+   "kind": "CWE-295",
+   "ecosystem": "PyPI",
+   "summary": "soapbar: verify_envelope_bsp accepts an unauthenticated embedded certificate (signature forgery / au",
+   "files": {
+    "examples/04_ws_security_signing/sign_and_verify.py": [
+     [
+      110,
+      127
+     ]
+    ],
+    "src/soapbar/core/wssecurity.py": [
+     [
+      1096,
+      1101
+     ],
+     [
+      1220,
+      1225
+     ],
+     [
+      1227,
+      1232
+     ],
+     [
+      1238,
+      1247
+     ],
+     [
+      1255,
+      1260
+     ],
+     [
+      1298,
+      1303
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-6889-vf6x-f3g5",
+   "repo": "digitalbazaar/forge",
+   "fix_commit": "1b77e6f20082d7484479303d0252d5f427651295",
+   "vulnerable_commit": "2bd5146c042aabcba86977372befbd80f89c418e",
+   "cwe": [
+    "CWE-347"
+   ],
+   "kind": "CWE-347",
+   "ecosystem": "npm",
+   "summary": "Forge: Ed25519 signature verification accepts small-order public keys",
+   "files": {
+    "lib/ed25519.js": [
+     [
+      380,
+      385
+     ],
+     [
+      428,
+      433
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-hm8f-75xx-w2vr",
+   "repo": "sigstore/sigstore-python",
+   "fix_commit": "5e77497fe8f0b202bdd118949074ec2f20da69aa",
+   "vulnerable_commit": "ae9caa77cb3d7ba0d593a88e3d17ee41722f765f",
+   "cwe": [
+    "CWE-352"
+   ],
+   "kind": "CWE-352",
+   "ecosystem": "PyPI",
+   "summary": "sigstore CSRF possibility in OIDC authentication during signing",
+   "files": {
+    "sigstore/_internal/oidc/oauth.py": [
+     [
+      182,
+      187
+     ]
+    ],
+    "sigstore/oidc.py": [
+     [
+      312,
+      317
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-g9f6-9775-hffm",
+   "repo": "nhost/nhost",
+   "fix_commit": "c4bd53f042d7f568e567e18e2665af81660fce85",
+   "vulnerable_commit": "3a126a1aca7da5e235404955ade8e114b5519a5a",
+   "cwe": [
+    "CWE-434"
+   ],
+   "kind": "CWE-434",
+   "ecosystem": "Go",
+   "summary": "Nhost Storage Affected by MIME Type Spoofing via Trusted Client Content-Type Header in Storage Uploa",
+   "files": {
+    "services/storage/controller/upload_files.go": [
+     [
+      4,
+      9
+     ],
+     [
+      53,
+      63
+     ],
+     [
+      66,
+      71
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-3gf5-cxq9-w223",
+   "repo": "mmaitre314/picklescan",
+   "fix_commit": "1931c2d04eaca8d20597705ff39cab78ba364e4b",
+   "vulnerable_commit": "aecd11be98702caa9ba9b12189d91ad596a36114",
+   "cwe": [
+    "CWE-502"
+   ],
+   "kind": "CWE-502",
+   "ecosystem": "PyPI",
+   "summary": "Picklescan is missing detection when calling built-in python idlelib.pyshell.ModifiedInterpreter.run",
+   "files": {
+    "src/picklescan/scanner.py": [
+     [
+      134,
+      144
+     ],
+     [
+      154,
+      160
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-4mvj-m6j5-pmf7",
+   "repo": "Unstructured-IO/unstructured",
+   "fix_commit": "445c95735c4045057f51f399bc04c657751923bd",
+   "vulnerable_commit": "f6eea758911fcf627cbe6f9df9f790e549500d7b",
+   "cwe": [
+    "CWE-601",
+    "CWE-918"
+   ],
+   "kind": "CWE-601",
+   "ecosystem": "PyPI",
+   "summary": "unstructured: Server-Side Request Forgery in the URL-based partitioning",
+   "files": {
+    "unstructured/__version__.py": [
+     [
+      1,
+      1
+     ]
+    ],
+    "unstructured/partition/auto.py": [
+     [
+      7,
+      13
+     ],
+     [
+      22,
+      27
+     ],
+     [
+      307,
+      313
+     ]
+    ],
+    "unstructured/partition/html/partition.py": [
+     [
+      7,
+      13
+     ],
+     [
+      20,
+      25
+     ],
+     [
+      158,
+      164
+     ]
+    ],
+    "unstructured/partition/md.py": [
+     [
+      3,
+      9
+     ],
+     [
+      12,
+      17
+     ],
+     [
+      94,
+      100
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-2x65-fpch-2fcm",
+   "repo": "simplesamlphp/xml-common",
+   "fix_commit": "fa4ade391c3194466acf5fbfd5d2ecdbf5e831f5",
+   "vulnerable_commit": "344fb19206a07f245525dde78e9ac736b2ec22d2",
+   "cwe": [
+    "CWE-611"
+   ],
+   "kind": "CWE-611",
+   "ecosystem": "Packagist",
+   "summary": "SimpleSAMLphp xml-common XXE vulnerability",
+   "files": {
+    "src/DOMDocumentFactory.php": [
+     [
+      5,
+      19
+     ],
+     [
+      22,
+      46
+     ],
+     [
+      55,
+      65
+     ],
+     [
+      68,
+      77
+     ],
+     [
+      83,
+      89
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-2h4w-29cv-2cmv",
+   "repo": "ag2ai/ag2",
+   "fix_commit": "3cd86726bb731eb11d6270f0ef9e50e42b5abb39",
+   "vulnerable_commit": "f8dc76beb237ee94a2d559356abb6335787156d9",
+   "cwe": [
+    "CWE-78"
+   ],
+   "kind": "CWE-78",
+   "ecosystem": "PyPI",
+   "summary": "AG2: Newline injection in SandboxShellTool bypasses allowed=[...] and readonly=True, enabling arbitr",
+   "files": {
+    "ag2/tools/sandbox/adapter/shell.py": [
+     [
+      7,
+      13
+     ],
+     [
+      29,
+      35
+     ],
+     [
+      82,
+      96
+     ],
+     [
+      108,
+      128
+     ]
+    ],
+    "ag2/tools/sandbox/filter.py": [
+     [
+      14,
+      63
+     ],
+     [
+      73,
+      88
+     ]
+    ],
+    "ag2/tools/shell/tool.py": [
+     [
+      14,
+      19
+     ],
+     [
+      51,
+      58
+     ],
+     [
+      60,
+      67
+     ],
+     [
+      73,
+      79
+     ],
+     [
+      97,
+      103
+     ],
+     [
+      118,
+      120
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-93qh-vwrm-c5pw",
+   "repo": "jenkinsci/jenkins",
+   "fix_commit": "20041e8090d3b228d586169141ea7f12ffe4444d",
+   "vulnerable_commit": "345a3190a49d1ac96c4ff1c2e9eef4102c8d63f6",
+   "cwe": [
+    "CWE-79"
+   ],
+   "kind": "CWE-79",
+   "ecosystem": "Maven",
+   "summary": "Jenkins: Stored XSS vulnerability in node offline cause description ",
+   "files": {
+    "core/src/main/java/hudson/slaves/OfflineCause.java": [
+     [
+      203,
+      213
+     ]
+    ],
+    "core/src/main/resources/hudson/slaves/OfflineCause/cause.jelly": [
+     [
+      29,
+      35
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-2xgg-r2wc-c5r2",
+   "repo": "Budibase/budibase",
+   "fix_commit": "2c61f389c9986c91ddd8ae161c2b5e8ec21c60ac",
+   "vulnerable_commit": "d0afbb99b68ac008575d9560f6d5acfe5df3f722",
+   "cwe": [
+    "CWE-89"
+   ],
+   "kind": "CWE-89",
+   "ecosystem": "npm",
+   "summary": "Budibase: MySQL DESCRIBE Backtick Injection via multipleStatements in Database Connector",
+   "files": {
+    "packages/server/src/integrations/microsoftSqlServer.ts": [
+     [
+      385,
+      420
+     ],
+     [
+      445,
+      454
+     ]
+    ],
+    "packages/server/src/integrations/mysql.ts": [
+     [
+      23,
+      28
+     ],
+     [
+      302,
+      308
+     ]
+    ],
+    "packages/server/src/integrations/postgres.ts": [
+     [
+      24,
+      29
+     ],
+     [
+      354,
+      360
+     ]
+    ],
+    "packages/server/src/integrations/utils/index.ts": [
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-938f-5r4f-h65v",
+   "repo": "drupal/core",
+   "fix_commit": "17f362b988e6ad6bd5cc1e7e8a7a0804e1536fbc",
+   "vulnerable_commit": "7ae0e8f1824e15f8b2b06e4da09836250e85e934",
+   "cwe": [
+    "CWE-502",
+    "CWE-915"
+   ],
+   "kind": "CWE-915",
+   "ecosystem": "Packagist",
+   "summary": "Drupal core contains a potential PHP Object Injection vulnerability",
+   "files": {
+    "lib/Drupal/Core/Config/StorageComparer.php": [
+     [
+      4,
+      9
+     ],
+     [
+      85,
+      91
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-33mh-2634-fwr2",
+   "repo": "lostisland/faraday",
+   "fix_commit": "a6d3a3a0bf59c2ab307d0abd91bc126aef5561bc",
+   "vulnerable_commit": "b23f710d28c0dba169470f568df4017a1e8beea7",
+   "cwe": [
+    "CWE-918"
+   ],
+   "kind": "CWE-918",
+   "ecosystem": "RubyGems",
+   "summary": "Faraday affected by SSRF via protocol-relative URL host override in build_exclusive_url",
+   "files": {
+    "lib/faraday/connection.rb": [
+     [
+      481,
+      488
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-7pwq-q9jf-539h",
+   "repo": "elct9620/kobako",
+   "fix_commit": "64f84700c81f44902bed9211318d5362f44987b3",
+   "vulnerable_commit": "97e3e9cc18b5230327690d2dcf66f25158cc5a7f",
+   "cwe": [
+    "CWE-94"
+   ],
+   "kind": "CWE-94",
+   "ecosystem": "RubyGems",
+   "summary": "kobako Sandbox Escape: guest eval reaches host RCE via method_missing \u2192 public_send (any bound Servi",
+   "files": {
+    "lib/kobako/transport/dispatcher.rb": [
+     [
+      42,
+      47
+     ],
+     [
+      109,
+      122
+     ]
+    ],
+    "sig/kobako/transport/dispatcher.rbs": [
+     [
+      6,
+      11
+     ],
+     [
+      14,
+      19
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-fj7x-q9j7-g6q6",
+   "repo": "psf/black",
+   "fix_commit": "f00093672628d212b8965a8993cee8bedf5fe9b8",
+   "vulnerable_commit": "7b5a657285f38126bf28483478bbd9ea928077ec",
+   "cwe": [
+    "CWE-1333"
+   ],
+   "kind": "CWE-1333",
+   "ecosystem": "PyPI",
+   "summary": "Black vulnerable to Regular Expression Denial of Service (ReDoS)",
+   "files": {
+    "src/black/strings.py": [
+     [
+      14,
+      20
+     ],
+     [
+      51,
+      68
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-793v-gxfp-9q9h",
+   "repo": "explosion/spacy-llm",
+   "fix_commit": "8bde0490cc1e9de9dd2e84480b7b5cd18a94d739",
+   "vulnerable_commit": "117f68963870fd2a4af4c706c40cf223c6ae6fde",
+   "cwe": [
+    "CWE-1336",
+    "CWE-94"
+   ],
+   "kind": "CWE-1336",
+   "ecosystem": "PyPI",
+   "summary": "Spacy-LLM Server-Side Template Injection (SSTI) vulnerability",
+   "files": {
+    "spacy_llm/tasks/builtin_task.py": [
+     [
+      4,
+      9
+     ],
+     [
+      64,
+      70
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-fp46-6vfw-gc9c",
+   "repo": "free5gc/ausf",
+   "fix_commit": "7a5a4aa1ec6cd0e1febebf333911c3104968edf0",
+   "vulnerable_commit": "bfc4a10094dbacbd862baa4686829f3fcc06ce1e",
+   "cwe": [
+    "CWE-208",
+    "CWE-532"
+   ],
+   "kind": "CWE-208",
+   "ecosystem": "Go",
+   "summary": "free5GC AUSF uses non-constant-time authentication comparisons and logs XRES* in 5G-AKA",
+   "files": {
+    "internal/sbi/processor/ue_authentication.go": [
+     [
+      1,
+      9
+     ],
+     [
+      132,
+      141
+     ],
+     [
+      391,
+      397
+     ],
+     [
+      575,
+      582
+     ],
+     [
+      605,
+      610
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-8qw9-gf7w-42x5",
+   "repo": "streamlit/streamlit",
+   "fix_commit": "bd0a8996c4c7ec55b9c6557e7b168b0c13a25b90",
+   "vulnerable_commit": "ee41c844fbc2577973eebb98689ea2c3340e9400",
+   "cwe": [
+    "CWE-22"
+   ],
+   "kind": "CWE-22",
+   "ecosystem": "PyPI",
+   "summary": "Minor fix to previous patch for CVE-2022-35918",
+   "files": {
+    "lib/streamlit/web/server/app_static_file_handler.py": [
+     [
+      45,
+      51
+     ]
+    ],
+    "lib/streamlit/web/server/component_request_handler.py": [
+     [
+      43,
+      60
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-h46v-rmh6-fq4f",
+   "repo": "digitalbazaar/forge",
+   "fix_commit": "696db92348623e88cc63c35f0a89ede481d55ad0",
+   "vulnerable_commit": "58c06bc251856b409c30ecb35a93f5f6c9bbc84a",
+   "cwe": [
+    "CWE-295"
+   ],
+   "kind": "CWE-295",
+   "ecosystem": "npm",
+   "summary": "Forge: X.509 pathLenConstraint not enforced by verifyCertificateChain() for CA certificates without ",
+   "files": {
+    "lib/x509.js": [
+     [
+      3188,
+      3197
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-6v38-4h7w-rj9h",
+   "repo": "authlib/authlib",
+   "fix_commit": "6c11a02da8730914cea08ec195f1108a40dc6733",
+   "vulnerable_commit": "c529a61af40e3efe05286140e00fbdced07d7987",
+   "cwe": [
+    "CWE-347"
+   ],
+   "kind": "CWE-347",
+   "ecosystem": "PyPI",
+   "summary": "Authlib: empty signatures validation in JWS JSON deserialization",
+   "files": {
+    "authlib/jose/rfc7515/jws.py": [
+     [
+      204,
+      209
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-rgr9-r7mj-mf6x",
+   "repo": "tinacms/tinacms",
+   "fix_commit": "211997cdb53cbd43638bdee999faa65375cfc260",
+   "vulnerable_commit": "19fcbdd90a33a66c437b0f91e325a8609022e0cc",
+   "cwe": [
+    "CWE-352"
+   ],
+   "kind": "CWE-352",
+   "ecosystem": "npm",
+   "summary": "Tina: Cross-origin `POST /media/upload/*` requests can write arbitrary files into the Tina dev serve",
+   "files": {
+    "packages/@tinacms/cli/src/next/vite/cors.ts": [
+     [
+      25,
+      31
+     ],
+     [
+      33,
+      64
+     ]
+    ],
+    "packages/@tinacms/cli/src/next/vite/plugins.ts": [
+     [
+      16,
+      22
+     ],
+     [
+      60,
+      68
+     ],
+     [
+      87,
+      92
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-mw8w-q3f7-2v85",
+   "repo": "stefanprodan/podinfo",
+   "fix_commit": "83deb7fcb7421f2d01eeb7475b18d72f16084aed",
+   "vulnerable_commit": "07a524ba0144ef870258c91c7070a11a2e3aa592",
+   "cwe": [
+    "CWE-434",
+    "CWE-79"
+   ],
+   "kind": "CWE-434",
+   "ecosystem": "Go",
+   "summary": "Podinfo affected by Arbitrary File Upload that leads to Stored Cross-Site Scripting (XSS)",
+   "files": {
+    "pkg/api/http/store.go": [
+     [
+      60,
+      65
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-46h3-79wf-xr6c",
+   "repo": "mmaitre314/picklescan",
+   "fix_commit": "f2dea43e0c838e09ace1e62994143254b51de927",
+   "vulnerable_commit": "70c1c6c31beb6baaf52c8db1b6c3c0e84a6f9dab",
+   "cwe": [
+    "CWE-502",
+    "CWE-94"
+   ],
+   "kind": "CWE-502",
+   "ecosystem": "PyPI",
+   "summary": "Picklescan is vulnerable to RCE via missing detection when calling built-in python _operator.attrget",
+   "files": {
+    "src/picklescan/scanner.py": [
+     [
+      99,
+      104
+     ],
+     [
+      106,
+      113
+     ],
+     [
+      115,
+      121
+     ],
+     [
+      127,
+      132
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-983w-rhvv-gwmv",
+   "repo": "Kozea/WeasyPrint",
+   "fix_commit": "b6a14f0f3f4ce9c0c75c1a2d73cb1c5d43f0e565",
+   "vulnerable_commit": "1140eba630ce1c5194872e90122df0e154790d65",
+   "cwe": [
+    "CWE-601",
+    "CWE-918"
+   ],
+   "kind": "CWE-601",
+   "ecosystem": "PyPI",
+   "summary": "WeasyPrint has a Server-Side Request Forgery (SSRF) Protection Bypass via HTTP Redirect",
+   "files": {
+    "weasyprint/urls.py": [
+     [
+      198,
+      206
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-5jff-8h8q-r5qx",
+   "repo": "symfony/symfony",
+   "fix_commit": "334ef21a6039355c05b123e7df60699be0e28da3",
+   "vulnerable_commit": "7ec3eb09ec5e433e5f0e2803a6f797b46550b237",
+   "cwe": [
+    "CWE-611"
+   ],
+   "kind": "CWE-611",
+   "ecosystem": "Packagist",
+   "summary": "Symfony: XXE (Local File Read) in Config XmlUtils::parse() via validateOnParse = true",
+   "files": {
+    "src/Symfony/Component/Config/Tests/Util/XmlUtilsTest.php": [
+     [
+      13,
+      18
+     ],
+     [
+      236,
+      241
+     ]
+    ],
+    "src/Symfony/Component/Config/Util/XmlUtils.php": [
+     [
+      57,
+      63
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-3cvx-236h-m9fj",
+   "repo": "openclaw/openclaw",
+   "fix_commit": "40a292619e1f2be3a3b1db663d7494c9c2dc0abf",
+   "vulnerable_commit": "fe3215092cf8a929a9808395cbfb5415c30e16c7",
+   "cwe": [
+    "CWE-78"
+   ],
+   "kind": "CWE-78",
+   "ecosystem": "npm",
+   "summary": "OpenClaw has an opt-in insecure Control UI auth over plaintext HTTP could allow privileged access",
+   "files": {
+    "src/gateway/server/ws-connection/message-handler.ts": [
+     [
+      341,
+      347
+     ],
+     [
+      428,
+      434
+     ]
+    ],
+    "src/security/audit.ts": [
+     [
+      351,
+      357
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-93vf-569f-22cq",
+   "repo": "rhukster/dom-sanitizer",
+   "fix_commit": "49a98046b708a4c92f754f5b0ef1720bb85142e2",
+   "vulnerable_commit": "17a16925a6113f51595607bd30f50af4034f078b",
+   "cwe": [
+    "CWE-79"
+   ],
+   "kind": "CWE-79",
+   "ecosystem": "Packagist",
+   "summary": "rhukster/dom-sanitizer: SVG <style> tag allows CSS injection via unfiltered url() and @import direct",
+   "files": {
+    "src/DOMSanitizer.php": [
+     [
+      111,
+      117
+     ],
+     [
+      327,
+      332
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-38cw-85xc-xr9x",
+   "repo": "decentralized-identity/veramo",
+   "fix_commit": "067e39dd76f11ee2d25b99c8361d4f02a4223e3b",
+   "vulnerable_commit": "0e4a3f7d755831ee650fd9cc1d4491030af74f48",
+   "cwe": [
+    "CWE-89"
+   ],
+   "kind": "CWE-89",
+   "ecosystem": "npm",
+   "summary": "Veramo is Vulnerable to SQL Injection in Veramo Data Store ORM",
+   "files": {
+    "packages/core-types/src/types/IDataStoreORM.ts": [
+     [
+      3,
+      8
+     ],
+     [
+      70,
+      76
+     ],
+     [
+      78,
+      94
+     ],
+     [
+      98,
+      112
+     ],
+     [
+      116,
+      132
+     ],
+     [
+      136,
+      149
+     ]
+    ],
+    "packages/data-store-json/src/data-store-json.ts": [
+     [
+      1,
+      4
+     ],
+     [
+      587,
+      592
+     ],
+     [
+      597,
+      602
+     ]
+    ],
+    "packages/data-store/src/data-store-orm.ts": [
+     [
+      1,
+      4
+     ],
+     [
+      422,
+      428
+     ],
+     [
+      432,
+      434
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-f3mf-hm6v-jfhh",
+   "repo": "mesop-dev/mesop",
+   "fix_commit": "748e20d4a363d89b841d62213f5b0c6b4bed788f",
+   "vulnerable_commit": "cbab8bf0683560245d11f96581d6338b0103acc4",
+   "cwe": [
+    "CWE-915"
+   ],
+   "kind": "CWE-915",
+   "ecosystem": "PyPI",
+   "summary": "Mesop Class Pollution vulnerability leads to DoS and Jailbreak attacks",
+   "files": {
+    "mesop/dataclass_utils/dataclass_utils.py": [
+     [
+      129,
+      134
+     ]
+    ]
+   }
+  },
+  {
+   "id": "GHSA-3p8v-w8mr-m3x8",
+   "repo": "OpenRefine/simile-butterfly",
+   "fix_commit": "537f64bfa72746f8b21d4bda461fad843435319c",
+   "vulnerable_commit": "2ad1fa4cd8afe3c920c8e6e04fe7a7df5cf8294e",
+   "cwe": [
+    "CWE-22",
+    "CWE-918"
+   ],
+   "kind": "CWE-918",
+   "ecosystem": "Maven",
+   "summary": "Butterfly has path/URL confusion in resource handling leading to multiple weaknesses",
+   "files": {
+    "main/src/edu/mit/simile/butterfly/ButterflyModuleImpl.java": [
+     [
+      14,
+      19
+     ],
+     [
+      71,
+      76
+     ],
+     [
+      118,
+      123
+     ],
+     [
+      259,
+      264
+     ],
+     [
+      283,
+      296
+     ]
+    ]
+   }
+  }
+ ]
+}
