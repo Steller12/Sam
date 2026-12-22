@@ -123,3 +123,8 @@ def test_sample_settings_and_local_compose_stacks_are_not_reported():
 def test_canary_values_in_tests_are_not_reported():
     fp = file_patch_from_github({"filename": "tests/test_keys.py", "status": "added", "patch": "@@ -0,0 +1,1 @@\n+CANARY_KEY = 'sk-CANARY-SECRET-DO-NOT-EXPOSE-12345'"})
     assert scan_patch(fp) == []
+
+
+def test_dev_compose_files_count_as_compose_files():
+    fp = file_patch_from_github({"filename": "dev-compose.yaml", "status": "added", "patch": "@@ -0,0 +1,1 @@\n+      PG_URL: postgres://photoview:photosecret@postgres:5432/photoview_test"})
+    assert scan_patch(fp) == []

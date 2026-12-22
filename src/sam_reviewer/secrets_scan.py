@@ -63,7 +63,7 @@ CI_PATH_RE = re.compile(r"(?i)(?:^|/)\.?ci/|(?:^|/)\.github/|\.gitlab-ci|[._-]ci
 # Sample settings meant to be copied and filled in, and the test settings next to them.
 SAMPLE_FILE_RE = re.compile(r"(?i)[._-](?:example|sample|dist|template|tmpl)(?:\.\w+)?$|(?:^|/)\.env\.(?:test|testing|ci|dev|development|local\.example)$")
 # Local stacks: a compose file whose database host is another service in the same file.
-COMPOSE_RE = re.compile(r"(?i)(?:^|/)(?:docker-)?compose[\w.-]*\.ya?ml$")
+COMPOSE_RE = re.compile(r"(?i)(?:^|/)[\w.-]*compose[\w.-]*\.ya?ml$")
 # Passwords that name themselves: STRONG_DB_PASSWORD, replace-me-with-..., app_password.
 NAMED_PASSWORD_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$|(?i:replace[_-]?me|change[_-]?me|^\w*[_-](?:password|passwd|pass|pw)$)")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}

@@ -459,9 +459,9 @@ RULES: list[Rule] = [
         "Keep verification on. For a private CA, point the client at its certificate (`verify=\"/path/ca.pem\"`, `NODE_EXTRA_CA_CERTS`).",
         unless=_re(r"\?\s*[{(\w]|\bif\b.*\belse\b|\.get\([^)]*CERT_NONE|^\s*(?:from|import)\s|description\s*[=:]|help\s*=|[\"']CERT_NONE[\"']\s*:|\bif\s*\(?\s*!?[\w.]*insecure|\bcurl\b[^\n]*\s(?:-k|--insecure)\b[^\n]*https?://(?:localhost|127\.0\.0\.1)\b"),
         exclude_files=("*.example", "*.sample", "*.md", "*.rst"),
-        near_unless=_re(r"(?i)\bif\b[^\n]*\b[\w.]*(?:skip_?verify|insecure|no_?verify|verify_?(?:ssl|tls|certs?)|tls_?verify|ignore_?(?:ssl|tls|cert)\w*|allow_?self_?signed)\b"),
+        near_unless=_re(r"(?i)\bif\b[^\n]*\b[\w.]*(?:skip_?verify|insecure|no_?verify|verify_?(?:ssl|tls|certs?)|tls_?verify|ignore_?(?:ssl|tls|cert)\w*|allow_?self_?signed)\b|\bAcceptOptions\b"),
         bad=(("a.py", "requests.get(url, verify=False)"), ("a.go", "tls.Config{InsecureSkipVerify: true}"), ("a.js", "new https.Agent({ rejectUnauthorized: false })"), ("x.sh", "curl -k https://example.com/install.sh"), ("a.env", "PG_DSN=host=db.prod.example.com user=app sslmode=disable")),
-        good=(("a.py", "requests.get(url, verify=CA_BUNDLE)"), ("a.go", 'value: "user=postgres password=postgres dbname=app sslmode=disable",'), ("ci.yml", "curl -k https://localhost:5000 -v"), ("a.env", "DATABASE_URL=postgres://u:p@db:5432/app?sslmode=disable")),
+        good=(("a.py", "requests.get(url, verify=CA_BUNDLE)"), ("ws.go", "\tAcceptOptions: websocket.AcceptOptions{\n\t\tInsecureSkipVerify: true,"), ("a.go", 'value: "user=postgres password=postgres dbname=app sslmode=disable",'), ("ci.yml", "curl -k https://localhost:5000 -v"), ("a.env", "DATABASE_URL=postgres://u:p@db:5432/app?sslmode=disable")),
     ),
     Rule(
         "weak-hash-for-secrets", "MD5 or SHA-1 used for passwords or tokens", "major", "medium", "CWE-328", "A04:2025 Cryptographic Failures", CODE,
@@ -475,11 +475,11 @@ RULES: list[Rule] = [
     ),
     Rule(
         "weak-cipher", "Broken cipher or mode", "major", "high", "CWE-327", "A04:2025 Cryptographic Failures", CODE,
-        _re(r"\bAES\.MODE_ECB\b|[\"']AES/ECB|aes-\d+-ecb|modes\.ECB\(|\bDES(?:ede)?(?:\.new|Cipher|/|-)|\bRC4(?:\.new\(|\()|\bARC4(?:\.new\(|\()|createCipher\(|\bBlowfish(?:\.new\(|\(|\.MODE_)|algorithms\.(?:Blowfish|ARC4|TripleDES)\(|[\"'](?:bf|blowfish|rc4|arc4|des-ede3?|des)(?:-(?:cbc|ecb|cfb|ofb))?[\"']|getInstance\(\s*[\"'](?:Blowfish|RC4|ARCFOUR)|key_size\s*=\s*(?:512|1024)\b|modulusLength\s*:\s*(?:512|1024)\b|NewCipher\(.*des\.|crypto/des|crypto/rc4"),
+        _re(r"\bAES\.MODE_ECB\b|[\"']AES/ECB|aes-\d+-ecb|modes\.ECB\(|\bDES(?:ede)?(?:\.new|Cipher|/|-)|\bRC4(?:\.new\(|\()|\bARC4(?:\.new\(|\()|createCipher\(|\bBlowfish(?:\.new\(|\(|\.MODE_)|algorithms\.(?:Blowfish|ARC4|TripleDES)\(|[\"'](?:(?:bf|des|des-ede3?)-(?:cbc|ecb|cfb|ofb)|blowfish|rc4|arc4|des-ede3?)[\"']|createCipheriv\(\s*[\"'](?:des|bf)[\"']|getInstance\(\s*[\"'](?:Blowfish|RC4|ARCFOUR)|key_size\s*=\s*(?:512|1024)\b|modulusLength\s*:\s*(?:512|1024)\b|NewCipher\(.*des\.|crypto/des|crypto/rc4"),
         "ECB leaks patterns in the plaintext, DES and RC4 are broken, `createCipher` derives a weak key with no IV, and RSA under 2048 bits can be factored.",
         "Use AES-GCM (or ChaCha20-Poly1305) with a random nonce per message, `createCipheriv`, and RSA 3072+ or elliptic-curve keys.",
         bad=(("a.py", "cipher = AES.new(key, AES.MODE_ECB)"), ("a.js", "crypto.createCipher('aes192', pw)"), ("a.py", "c = Blowfish.new(key, Blowfish.MODE_CBC, iv)"), ("a.js", "crypto.createCipheriv('rc4', key, '')"), ("A.java", 'Cipher.getInstance("RC4")'), ("a.py", "rsa.generate_private_key(public_exponent=65537, key_size=1024)")),
-        good=(("a.py", "cipher = AES.new(key, AES.MODE_GCM)"), ("a.js", '"title": "Blowfish",'), ("a.py", "# RC4 is broken, so we use AES")),
+        good=(("a.py", "cipher = AES.new(key, AES.MODE_GCM)"), ("a.js", '"title": "Blowfish",'), ("a.cs", '["fr"] = ["le", "la", "les", "un", "une", "des"],'), ("a.py", "# RC4 is broken, so we use AES")),
     ),
     Rule(
         "insecure-random", "Predictable random used for a security value", "major", "medium", "CWE-338", "A04:2025 Cryptographic Failures", CODE,
