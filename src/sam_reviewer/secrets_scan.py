@@ -48,7 +48,7 @@ DEFAULT_PASSWORDS = {
 
 
 # Values written by hand for docs and tests: alphabet or digit runs, one repeated character.
-FAKE_VALUE_RE = re.compile(r"(?i)abcdefgh|bcdefghi|12345678|23456789|(.)\1{7,}|a1b2c3d4|1a2b3c4d")
+FAKE_VALUE_RE = re.compile(r"(?i)canary|do[_-]?not[_-]?(?:use|expose|commit|share)|not[_-]?a[_-]?real|abcdefgh|bcdefghi|12345678|23456789|(.)\1{7,}|a1b2c3d4|1a2b3c4d")
 # Shopping and signed links carry an AWS key ID in the query by design; the ID alone is public.
 PUBLIC_KEY_ID_RE = re.compile(r"(?i)(?:SubscriptionId|AWSAccessKeyId|X-Amz-Credential)=$")
 

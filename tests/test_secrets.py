@@ -118,3 +118,8 @@ def test_sample_settings_and_local_compose_stacks_are_not_reported():
     # a real-looking password on a real host is still reported, even in a compose file
     assert [f.kind for f in found("docker-compose.yml", "  DB: postgresql://app:Zx81qPm2@prod-db.corp.io:5432/app")] == ["Database URL with password"]
     assert [f.kind for f in found("settings.py", "DB = 'postgres://app:s3cr3tpw@db:5432/x'")] == ["Database URL with password"]
+
+
+def test_canary_values_in_tests_are_not_reported():
+    fp = file_patch_from_github({"filename": "tests/test_keys.py", "status": "added", "patch": "@@ -0,0 +1,1 @@\n+CANARY_KEY = 'sk-CANARY-SECRET-DO-NOT-EXPOSE-12345'"})
+    assert scan_patch(fp) == []

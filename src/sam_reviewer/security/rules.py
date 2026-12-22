@@ -453,15 +453,15 @@ RULES: list[Rule] = [
         _re(
             r"\bverify\s*=\s*False\b|ssl\._create_unverified_context|CERT_NONE|check_hostname\s*=\s*False|rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['\"]?0"
             r"|InsecureSkipVerify\s*:\s*true|NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|ServerCertificateValidationCallback\s*=.*=>\s*true|ServerCertificateCustomValidationCallback\s*=.*=>\s*true"
-            r"|curl\b[^|\n]*\s(?:-k|--insecure)\b|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:0|false)|strict-ssl\s*=?\s*false|sslmode=disable|--no-check-certificate|--trusted-host\b|^\s*trusted-host\s*="
+            r"|curl\b[^|\n]*\s(?:-k|--insecure)\b|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:0|false)|strict-ssl\s*=?\s*false|(?:@|\bhost=)(?!localhost\b|127\.|/|\$|\{)[\w-]+\.[\w.-]+[^\n\"']*?sslmode=disable|--no-check-certificate|--trusted-host\b|^\s*trusted-host\s*="
         ),
         "Anyone on the network path (public Wi-Fi, a compromised proxy) can read and change the traffic, including credentials, without being noticed.",
         "Keep verification on. For a private CA, point the client at its certificate (`verify=\"/path/ca.pem\"`, `NODE_EXTRA_CA_CERTS`).",
-        unless=_re(r"\?\s*[{(\w]|\bif\b.*\belse\b|\.get\([^)]*CERT_NONE|^\s*(?:from|import)\s|description\s*[=:]|help\s*=|[\"']CERT_NONE[\"']\s*:|\bif\s*\(?\s*!?[\w.]*insecure"),
+        unless=_re(r"\?\s*[{(\w]|\bif\b.*\belse\b|\.get\([^)]*CERT_NONE|^\s*(?:from|import)\s|description\s*[=:]|help\s*=|[\"']CERT_NONE[\"']\s*:|\bif\s*\(?\s*!?[\w.]*insecure|\bcurl\b[^\n]*\s(?:-k|--insecure)\b[^\n]*https?://(?:localhost|127\.0\.0\.1)\b"),
         exclude_files=("*.example", "*.sample", "*.md", "*.rst"),
         near_unless=_re(r"(?i)\bif\b[^\n]*\b[\w.]*(?:skip_?verify|insecure|no_?verify|verify_?(?:ssl|tls|certs?)|tls_?verify|ignore_?(?:ssl|tls|cert)\w*|allow_?self_?signed)\b"),
-        bad=(("a.py", "requests.get(url, verify=False)"), ("a.go", "tls.Config{InsecureSkipVerify: true}"), ("a.js", "new https.Agent({ rejectUnauthorized: false })"), ("x.sh", "curl -k https://example.com/install.sh")),
-        good=(("a.py", "requests.get(url, verify=CA_BUNDLE)"),),
+        bad=(("a.py", "requests.get(url, verify=False)"), ("a.go", "tls.Config{InsecureSkipVerify: true}"), ("a.js", "new https.Agent({ rejectUnauthorized: false })"), ("x.sh", "curl -k https://example.com/install.sh"), ("a.env", "PG_DSN=host=db.prod.example.com user=app sslmode=disable")),
+        good=(("a.py", "requests.get(url, verify=CA_BUNDLE)"), ("a.go", 'value: "user=postgres password=postgres dbname=app sslmode=disable",'), ("ci.yml", "curl -k https://localhost:5000 -v"), ("a.env", "DATABASE_URL=postgres://u:p@db:5432/app?sslmode=disable")),
     ),
     Rule(
         "weak-hash-for-secrets", "MD5 or SHA-1 used for passwords or tokens", "major", "medium", "CWE-328", "A04:2025 Cryptographic Failures", CODE,
