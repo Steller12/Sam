@@ -13,7 +13,7 @@ from .diff import FilePatch, parse_git_diff, whole_file_patch
 from .filters import is_path_included
 from .local import GitError, local_diff, repo_root
 from .secrets_scan import scan as secret_scan
-from .security import DEP_RULES, RULES, run_security_scan
+from .security import DEP_RULES, FLOW_RULES, RULES, run_security_scan
 
 MAX_FILE_BYTES = 1_000_000
 SKIP_DIRS = {".git", "node_modules", "vendor", ".venv", "venv", "__pycache__", "dist", "build", ".tox", ".mypy_cache"}
@@ -171,7 +171,7 @@ def cmd_scan(args: argparse.Namespace, load_config) -> int:
 
 
 def cmd_rules(args: argparse.Namespace) -> int:
-    rules = [*RULES, *DEP_RULES]
+    rules = [*RULES, *FLOW_RULES.values(), *DEP_RULES]
     if args.format == "json":
         print(
             json.dumps(

@@ -11,11 +11,12 @@ from typing import Any
 
 from .. import commands, prompts, render
 from ..config import Config, ConfigError, load_config_text
-from ..diff import FilePatch, file_patch_from_github
+from ..diff import FilePatch, attach_full_text, file_patch_from_github
 from ..filters import is_path_included
 from ..llm import LLMError, LLMProvider, make_provider
 from ..render import State
 from ..review import Finding, PRInfo, Reviewer, ReviewResult
+from ..security.flow import wants_full_text
 from .client import GitHubClient, GitHubError
 
 log = logging.getLogger(__name__)
@@ -98,6 +99,26 @@ class ActionRunner:
             if used >= limit:
                 break
         return "\n\n".join(out)
+
+    MAX_FULL_FILES = 40
+    MAX_FULL_BYTES = 300_000
+
+    def _attach_full_text(self, files: list[FilePatch], head_sha: str) -> None:
+        """Fetch whole files so the security checks can follow values across lines.
+        Bounded, and any failure just leaves the diff-only view."""
+        used = fetched = 0
+        for fp in files:
+            if fetched >= self.MAX_FULL_FILES or used >= self.MAX_FULL_BYTES:
+                break
+            if fp.binary or fp.status == "removed" or not fp.added_lines or not wants_full_text(fp.path):
+                continue
+            try:
+                text = self.gh.get_file_text(fp.path, head_sha)
+            except GitHubError:
+                continue
+            fetched += 1
+            if text and used + len(text) <= self.MAX_FULL_BYTES and attach_full_text(fp, text):
+                used += len(text)
 
     @staticmethod
     def _is_bot(user: dict[str, Any] | None) -> bool:
@@ -261,6 +282,7 @@ class ActionRunner:
                 except GitHubError as exc:
                     self._note(f"compare failed ({exc.status}); doing a full review")
 
+        self._attach_full_text(files_to_review, head_sha)
         reviewer = Reviewer(self.config, self.llm, self.load_guidelines(pr["base"]["sha"]))
         result = reviewer.review(
             self.pr_info(pr),

@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from ..diff import FilePatch
 from ..filters import glob_match
 from .deps import Fetcher, scan_dependencies
-from .rules import Hit, RuleSet, scan_files
+from .flow import FLOW_RULES, merge, scan_patch_flow
+from .rules import Hit, RuleSet, scan_patch
 
 
 @dataclass
@@ -38,7 +39,13 @@ def run_security_scan(
     skip = set(disabled_rules)
     files = [f for f in files if not any(glob_match(p, f.path) for p in ignore_paths)]
     if code_rules:
-        result.hits.extend(scan_files(files, RuleSet.from_disabled(list(skip)).rules))
+        rules = RuleSet.from_disabled(list(skip)).rules
+        flow_on = {r.id for r in FLOW_RULES.values()} - skip
+        flow_on |= {"flow-clear-" + k for k, r in FLOW_RULES.items() if r.id not in skip}
+        for fp in files:
+            line_hits = scan_patch(fp, rules)
+            flow_hits = [h for h in scan_patch_flow(fp, fp.full_text) if h.rule.id in flow_on]
+            result.hits.extend(merge(line_hits, flow_hits))
     if dependencies:
         hits, problems = scan_dependencies(files, lookup=advisory_lookup, fetch=fetch)
         result.hits.extend(h for h in hits if h.rule.id not in skip)

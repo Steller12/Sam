@@ -45,6 +45,7 @@ class FilePatch:
     hunks: list[Hunk] = field(default_factory=list)
     binary: bool = False
     patch_missing: bool = False
+    full_text: str | None = None  # the whole new file, when known (lets checks follow values across lines)
 
     @property
     def additions(self) -> int:
@@ -235,4 +236,18 @@ def whole_file_patch(path: str, text: str) -> FilePatch:
     lines = text.splitlines()
     hunk = Hunk(old_start=0, old_count=0, new_start=1, new_count=len(lines), section="")
     hunk.lines = [DiffLine("+", t, None, i) for i, t in enumerate(lines, 1)]
-    return FilePatch(path=path, status="added", hunks=[hunk] if lines else [])
+    return FilePatch(path=path, status="added", hunks=[hunk] if lines else [], full_text=text)
+
+
+def attach_full_text(fp: FilePatch, text: str | None) -> bool:
+    """Give `fp` the whole new file, but only if it agrees with every line the diff adds,
+    so line numbers can't drift. Returns whether it was attached."""
+    if text is None:
+        return False
+    lines = text.splitlines()
+    for h in fp.hunks:
+        for ln in h.lines:
+            if ln.kind == "+" and ln.new_no and (ln.new_no > len(lines) or lines[ln.new_no - 1] != ln.text):
+                return False
+    fp.full_text = text
+    return True

@@ -11,8 +11,15 @@ from collections.abc import Callable
 from dataclasses import asdict
 
 from . import __version__
-from .config import SEVERITIES, Config, ConfigError, load_config_file, load_config_text, severity_rank
-from .diff import parse_git_diff
+from .config import (
+    SEVERITIES,
+    Config,
+    ConfigError,
+    load_config_file,
+    load_config_text,
+    severity_rank,
+)
+from .diff import attach_full_text, parse_git_diff
 from .llm import LLMError, LLMProvider, make_provider
 from .local import GitError, local_diff, read_guidelines, repo_root
 from .render import local_report
@@ -31,6 +38,24 @@ def _load_config(path: str | None, root: str | None) -> Config:
     return load_config_text(None)
 
 
+def _attach_working_tree(files, root: str | None) -> None:
+    """Let the security checks read whole changed files from disk. A file whose
+    lines don't match the diff (say, a staged-only review) keeps the diff-only view."""
+    if not root:
+        return
+    for fp in files:
+        if fp.binary or fp.status == "removed" or not fp.added_lines:
+            continue
+        full = os.path.join(root, fp.path)
+        try:
+            if os.path.getsize(full) > 1_000_000:
+                continue
+            with open(full, encoding="utf-8", errors="replace") as fh:
+                attach_full_text(fp, fh.read())
+        except OSError:
+            continue
+
+
 def cmd_review(args: argparse.Namespace, provider_factory: Callable[[Config], LLMProvider]) -> int:
     try:
         if args.diff_file:
@@ -41,6 +66,7 @@ def cmd_review(args: argparse.Namespace, provider_factory: Callable[[Config], LL
         else:
             root = repo_root()
             files, info = local_diff(base=args.base, staged=args.staged, uncommitted=args.uncommitted)
+            _attach_working_tree(files, root)
             if args.title:
                 info.title = args.title
             if args.description:
