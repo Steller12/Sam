@@ -331,3 +331,85 @@ def test_round6_false_alarms():
         "end\n"
     )
     assert kinds("c.rb", rb) == ["redirect"]
+
+
+def test_go_body_counts_unless_served_as_plain_text():
+    from sam_reviewer.security.flow import analyze
+
+    src = (
+        "func read(w http.ResponseWriter, r *http.Request) {\n"
+        "\thash := mux.Vars(r)[\"hash\"]\n"
+        "\tcontent, _ := os.ReadFile(path.Join(dir, hash))\n"
+        "\tw.Write([]byte(content))\n"
+        "}\n"
+    )
+    kinds = [h.kind for h in analyze("s.go", list(enumerate(src.splitlines(), 1))) if not h.kind.startswith("clear:")]
+    assert "xss" in kinds
+    plain = src.replace("\tw.Write(", "\tw.Header().Set(\"Content-Type\", \"text/plain\")\n\tw.Write(")
+    kinds = [h.kind for h in analyze("s.go", list(enumerate(plain.splitlines(), 1))) if not h.kind.startswith("clear:")]
+    assert "xss" not in kinds
+
+
+def test_round8_checked_and_built_redirects():
+    from sam_reviewer.security.flow import analyze
+
+    def kinds(path, src):
+        return [h.kind for h in analyze(path, list(enumerate(src.splitlines(), 1))) if not h.kind.startswith("clear:")]
+
+    # the same request expression is checked by the if before it is used
+    py = (
+        "def cancel(self):\n"
+        "    if 'next' in self.request.GET and url_has_allowed_host_and_scheme(self.request.GET.get('next'), allowed_hosts=None):\n"
+        "        return redirect(self.request.GET.get('next'))\n"
+        "    return redirect(self.request.GET.get('back'))\n"
+    )
+    assert kinds("v.py", py) == ["redirect"]  # only the unchecked one
+    # `x if valid(x) else DEFAULT`
+    loc = (
+        "def get(self, request):\n"
+        "    url = request.GET.get('next', '/')\n"
+        "    url = url if url_has_allowed_host_and_scheme(url, allowed_hosts=[request.get_host()]) else '/'\n"
+        "    return HttpResponseRedirect(url)\n"
+    )
+    assert kinds("v.py", loc) == []
+    # a value picked from a fixed table, then the app's own URL builders
+    imp = (
+        "def post(self, request):\n"
+        "    if self.request.POST.get('charset') in ENCODINGS:\n"
+        "        charset = self.request.POST.get('charset')\n"
+        "    else:\n"
+        "        charset = 'auto'\n"
+        "    return redirect(self.get_process_url(request, charset))\n"
+    )
+    assert kinds("v.py", imp) == []
+    assert kinds("v.py", "def f(request):\n    return redirect(get_login_url(next=request.url, external=False))\n") == []
+    assert kinds("v.py", "def f(request):\n    return redirect(eventreverse(request.event, 'x', kwargs={'p': request.GET['p']}))\n") == []
+    # the code's own naming: unsafe_next -> next, safe_ helpers
+    red = (
+        "def login(request):\n"
+        "    unsafe_next_path = request.args.get('next')\n"
+        "    next_path = get_next_path(unsafe_next_path)\n"
+        "    return redirect(next_path)\n"
+    )
+    assert kinds("v.py", red) == []
+    assert kinds("v.py", red.replace("get_next_path(unsafe_next_path)", "unsafe_next_path.strip()")) == ["redirect"]
+    rb = "def cb\n  safe_linear_redirect_uri = params[:redirect_uri]\n  redirect_to(safe_linear_redirect_uri)\nend\n"
+    assert kinds("c.rb", rb) == []
+    # signed or verified values
+    sig = "def r(request):\n    url = signing.Signer(salt='r').unsign(request.GET.get('url', ''))\n    return redirect(url)\n"
+    assert kinds("v.py", sig) == []
+    assert kinds("v.py", sig.replace("signing.Signer(salt='r').unsign(", "str(")) == ["redirect"]
+    # a boolean, and a pick from a constant table inside the sink
+    js = "app.get('/a', (req, res) => {\n  const p = !!req.query['prompt'];\n  res.redirect(p ? '/a' : '/b');\n});\n"
+    assert kinds("a.js", js) == []
+    rb2 = "def index\n  scope = Conv.public_send(SOURCE_SCOPES[params[:source]])\n  redirect_to scope.first.url\nend\n"
+    assert "redirect" not in kinds("c.rb", rb2)
+    # Go clean.* helpers
+    go = (
+        "func h(c *gin.Context) {\n"
+        "\tuid := clean.UID(c.Param(\"uid\"))\n"
+        "\tos.Open(filepath.Join(base, uid))\n"
+        "}\n"
+    )
+    assert kinds("h.go", go) == []
+    assert kinds("h.go", go.replace("clean.UID(c.Param(\"uid\"))", "c.Param(\"uid\")")) == ["path"]

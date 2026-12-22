@@ -450,7 +450,7 @@ RULES: list[Rule] = [
         _re(
             r"\bverify\s*=\s*False\b|ssl\._create_unverified_context|CERT_NONE|check_hostname\s*=\s*False|rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['\"]?0"
             r"|InsecureSkipVerify\s*:\s*true|NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|ServerCertificateValidationCallback\s*=.*=>\s*true|ServerCertificateCustomValidationCallback\s*=.*=>\s*true"
-            r"|curl\b[^|\n]*\s(?:-k|--insecure)\b|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:0|false)|strict-ssl\s*=?\s*false|sslmode=disable|--no-check-certificate|trusted-host"
+            r"|curl\b[^|\n]*\s(?:-k|--insecure)\b|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:0|false)|strict-ssl\s*=?\s*false|sslmode=disable|--no-check-certificate|--trusted-host\b|^\s*trusted-host\s*="
         ),
         "Anyone on the network path (public Wi-Fi, a compromised proxy) can read and change the traffic, including credentials, without being noticed.",
         "Keep verification on. For a private CA, point the client at its certificate (`verify=\"/path/ca.pem\"`, `NODE_EXTRA_CA_CERTS`).",

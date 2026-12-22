@@ -58,6 +58,8 @@ DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc", ".markdown", ".ipynb", ".po", ".
 TEMPLATE_PASSWORD_RE = re.compile(r"[{}*$%]|^:")
 # Words that only show up in made-up values.
 FAKE_WORD_RE = re.compile(r"(?i)test|fake|mock|dummy|sample|demo|secretpass|mypass")
+# CI setups start a throwaway database with a password made up for the run.
+CI_PATH_RE = re.compile(r"(?i)(?:^|/)\.?ci/|(?:^|/)\.github/|\.gitlab-ci|[._-]ci\.(?:ya?ml|env)$|(?:^|/)\.circleci/")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
 # A private key in a source file is only a leak when the key body is there too.
 # A line with just the header is a constant, a parser, a placeholder or a stub.
@@ -109,7 +111,7 @@ def scan_patch(fp: FilePatch) -> list[SecretFinding]:
                 continue
             if kind == "Database URL with password":
                 password = m.group("password")
-                if sample or TEMPLATE_PASSWORD_RE.search(password) or FAKE_WORD_RE.search(password):
+                if sample or CI_PATH_RE.search(fp.path) or TEMPLATE_PASSWORD_RE.search(password) or FAKE_WORD_RE.search(password):
                     continue
                 if m.group("host").lower() in LOCAL_HOSTS:
                     continue

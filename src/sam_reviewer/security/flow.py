@@ -76,7 +76,7 @@ SANITIZER = re.compile(
     r"|htmlspecialchars|htmlentities|strip_tags|sanitize\w*|bleach\.clean|clean_html|DOMPurify\.sanitize|xss\.\w+"
     r"|jsonify|json\.dumps|JSON\.stringify|\w*dump_response|model_dump\w*|jsonable_encoder|to_json\w*|re\.escape|regexp\.QuoteMeta|Pattern\.quote|ESAPI\.\w+(?:\(\))?\.\w+|Encode\.\w+"
     r"|(?:hashlib|bcrypt|crypto)\.\w+|base64\.\w*encode\w*|Base64\.\w*[Ee]ncode\w*|filter_var|\w*safe_url\w*|url_has_allowed_host_and_scheme"
-    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|format_html|conditional_escape|(?:urllib\.parse\.)?(?:quote|quote_plus|urlencode)|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*)\s*\("
+    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|format_html|conditional_escape|(?:urllib\.parse\.)?(?:quote|quote_plus|urlencode)|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*|signing\.loads|[\w.]*\.unsign\w*|verify\w*?_?[Jj][Ww][Tt]|jwt\.verify|\w*[Vv]erify(?:Token|Signature|Signed)\w*|(?:clean|sanitizers?)\.\w+)\s*\("
 )
 
 # ------------------------------------------------------------------ sinks
@@ -152,8 +152,7 @@ SINKS: dict[str, list[Sink]] = {
         _s("sql", r"\.(?:Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Queryx|QueryRowx|Select|Get|NamedExec|MustExec|Raw)\(\s*(?:ctx\s*,\s*)?", first_arg=False, needs=re.compile(r"database/sql|sqlx|gorm|pgx")),
         _s("cmd", r"\bexec\.Command(?:Context)?\(", first_arg=False),
         _s("path", r"\bos\.(?:Open|OpenFile|ReadFile|WriteFile|Remove|RemoveAll|Create|Mkdir|MkdirAll|Rename|ReadDir)\(|\bioutil\.(?:ReadFile|WriteFile|ReadDir)\(", first_arg=True),
-        _s("xss", r"\bfmt\.Fprint(?:f|ln)?\(\s*w\b|\bw\.Write\(|\bio\.WriteString\(\s*w\b", body=True),
-        _s("xss", r"\btemplate\.(?:HTML|JS|URL|HTMLAttr)\("),
+        _s("xss", r"\bfmt\.Fprint(?:f|ln)?\(\s*w\b|\bw\.Write\(|\bio\.WriteString\(\s*w\b|\btemplate\.(?:HTML|JS|URL|HTMLAttr)\("),
         _s("redirect", r"\bhttp\.Redirect\(\s*w\s*,\s*r\s*,", first_arg=False),
         _s("ssrf", r"\bhttp\.(?:Get|Post|Head|NewRequest|NewRequestWithContext|PostForm)\(", first_arg=False),
     ],
@@ -291,9 +290,19 @@ POSTFIX_SAFE = re.compile(
 )
 
 
+# `!!x` is a boolean; `TABLE[x]` picks one of a fixed table's own values;
+# `f(unsafe_x)` is the code's own sign that f cleans the value (unsafe_next -> next).
+PREFIX_SAFE = re.compile(
+    r"!!\s*[\w$.]+(?:\[[^\[\]]*\]|\([^()]*\))*"
+    r"|(?<![\w.$])[A-Z][A-Z0-9_]{2,}\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\]"
+    r"|(?<![\w$.])[\w.]+\(\s*(?:unsafe|untrusted|insecure|dirty)_\w+\s*\)"
+)
+
+
 def strip_sanitized(expr: str) -> str:
     """Drop sanitizer calls (with their arguments) from an expression."""
     expr = POSTFIX_SAFE.sub("0", expr)
+    expr = PREFIX_SAFE.sub("0", expr)
     out, pos = [], 0
     for m in SANITIZER.finditer(expr):
         if m.start() < pos:
@@ -408,6 +417,17 @@ FIXED_TARGET = re.compile(r"[\w}\]][/?#=&]|^[\"'`]?[/?#=&]\w")
 KEYED_LHS = re.compile(r"^\s*(?P<base>\$?[\w$]+)\[\s*(?P<q>[\"'])(?P<key>[^\"']+)(?P=q)\s*\]\s*$")
 KEYED_READ = re.compile(r"(?<![\w$.])(?P<base>\$?[\w$]+)\[\s*(?P<q>[\"'])(?P<key>[^\"']+)(?P=q)\s*\]")
 
+TERNARY_OK = {
+    "py": re.compile(r"^\s*(?P<val>[\w.]+)\s+if\s+(?P<cond>.+?)\s+else\s+(?P<other>.+)$"),
+    "js": re.compile(r"^\s*\(?(?P<cond>[^?]+?)\)?\s*\?\s*(?P<val>[\w$.]+)\s*:\s*(?P<other>.+)$"),
+    "rb": re.compile(r"^\s*\(?(?P<cond>[^?]+?\?\(?[^?]*?)\)?\s+\?\s*(?P<val>[\w.]+)\s*:\s*(?P<other>.+)$"),
+    "php": re.compile(r"^\s*\(?(?P<cond>[^?]+?)\)?\s*\?\s*(?P<val>\$[\w]+)\s*:\s*(?P<other>.+)$"),
+    "java": re.compile(r"^\s*\(?(?P<cond>[^?]+?)\)?\s*\?\s*(?P<val>[\w.]+)\s*:\s*(?P<other>.+)$"),
+}
+IN_TABLE = re.compile(r"(?P<e>[\w.]+(?:\([^()]*\)|\[[^\[\]]*\])*)\s+in\s+(?:[A-Z][A-Z0-9_]{2,}\b|[\[\(\{])")
+# A redirect to a URL the app builds itself (a route name, a login page) whatever its arguments.
+URL_BUILDER = re.compile(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:[\w.]*\.)?(?:\w*reverse\w*|url_for|urlFor|(?:get|build|make)_?\w*?_?(?:url|Url|URL))\s*\(")
+SAFE_NAMED = re.compile(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:[\w.]*\.)?(?:safe|sanitized|validated|allowed|trusted|checked)_\w+\s*(?:\(.*\))?\s*\)?\s*$")
 ELSE_RE = re.compile(r"^\s*(?:else\b|elif\b|elsif\b|\}\s*else\b|case\b|default\s*:|except\b|catch\b|\}\s*catch\b|when\b|rescue\b)")
 
 
@@ -422,7 +442,9 @@ class _State:
     text: set[str] = field(default_factory=set)  # names holding text built from string pieces
     scoped: list[tuple[int, dict[str, tuple[int, int]]]] = field(default_factory=list)  # (if indent, taint set aside inside it)
     same_origin: set[str] = field(default_factory=set)  # JS URLs built from the page's own address
+    not_html: bool = False  # this function set a non-HTML content type or an attachment download
     page_only: set[str] = field(default_factory=set)  # JS names tainted only by the page's own full address
+    safe_exprs: list[tuple[int, str]] = field(default_factory=list)  # (if indent, request expression checked by that if)
 
     def names_re(self) -> re.Pattern[str] | None:
         if not self.tainted:
@@ -637,9 +659,17 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
             for n, t in st.scoped.pop()[1].items():
                 st.tainted.setdefault(n, t)
                 st.safe.discard(n)
+        while st.safe_exprs and ind <= st.safe_exprs[-1][0]:
+            st.safe_exprs.pop()
         names = st.names_re()
 
         def tainted_in(expr: str) -> int | None:
+            for _, e in st.safe_exprs:
+                expr = expr.replace(e, "0")
+            tern = TERNARY_OK.get(lang)
+            tm = tern.match(expr) if tern else None
+            if tm and POS_VALIDATES.search(tm.group("cond")) and not NEGATED.search(tm.group("cond")) and tm.group("val").strip() in tm.group("cond"):
+                expr = tm.group("other")  # `x if valid(x) else DEFAULT`: only the default can pass unchecked
             clean = strip_sanitized(expr)
             m = source.search(_code_only(clean, lang))
             if m:
@@ -685,6 +715,15 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
         # --- an `if` that validates a value and leaves early makes it safe afterwards
         gm = (GUARD_IF.get(lang) or GUARD_IF_BRACE).match(text)
         positive = bool(gm and POS_VALIDATES.search(gm.group("cond")) and not NEGATED.search(gm.group("cond")))
+        if gm and positive:
+            # `if valid(request.GET["next"]): redirect(request.GET["next"])`: the same expression is checked
+            cond = gm.group("cond")
+            checked = [cond[c.end():_balanced(cond, c.end() - 1) - 1] for c in POS_VALIDATES.finditer(cond) if c.group(0).endswith("(")]
+            checked += [c.group("e") for c in IN_TABLE.finditer(cond)]
+            for e in checked:
+                e = _first_arg(e).strip()
+                if e and source.search(e):
+                    st.safe_exprs.append((ind, e))
         if gm and names and positive:
             # inside `if is_safe(x):` x is safe; the taint comes back after the block
             aside = {n: st.tainted.pop(n) for n in guard_names(gm.group("cond")) if n in st.tainted}
@@ -763,6 +802,8 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                 continue  # file contents in memory, not a path
             if sink.kind == "xss" and re.search(r"\b(?:content_type|mimetype|media_type)\s*=\s*(?![^,)]*html)", seg):
                 continue  # not served as HTML
+            if sink.kind == "xss" and st.not_html and not re.search(r"template\.", m.group(0)):
+                continue  # served as plain text, JSON or a download, not as a page
             if sink.body:
                 if json_api:
                     continue  # REST frameworks serialize the body as JSON
@@ -775,6 +816,12 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                 continue  # route options (controller, action, params): the app builds its own URL
             if sink.kind == "redirect" and lang in ("py", "rb") and re.fullmatch(r"\s*(?:redirect_to\b)?\s*\(?\s*request\.(?:path|path_info|fullpath|original_fullpath|get_full_path\(\))\s*\)?\s*", arg):
                 continue  # back to the page that was asked for, on this site
+            if sink.kind == "redirect" and SAFE_NAMED.match(arg):
+                continue  # the code names the value as checked
+            if sink.kind == "redirect":
+                bm = URL_BUILDER.match(arg)
+                if bm and not arg[_balanced(arg, bm.end() - 1):].strip(" )\t"):
+                    continue  # a URL the app builds from its own routes; request data only fills its parameters
             if sink.kind == "redirect" and st.same_origin and re.fullmatch(r"\s*([\w$]+)(?:\.(?:href|pathname)|\.toString\(\))?\s*", arg) and arg.strip().split(".")[0] in st.same_origin:
                 continue  # the page's own address with a changed query
             origin = tainted_in(arg)
@@ -802,6 +849,8 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
             if origin is not None and not any(h.line == nos[0] for h in hits):
                 hits.append(FlowHit("xss", nos[0], origin, text.strip()[:300]))
 
+        if re.search(r"""(?i)["']Content-(?:Type|Disposition)["']\s*,\s*(?!["'][^"']*html)""", text) or re.search(r"(?i)\b(?:content_type|mimetype|media_type)\s*=\s*[\"'](?![^\"']*html)", text):
+            st.not_html = True
         # --- propagation
         for sm in STORE_INTO.finditer(text):  # x[...] = / x.attr = : x may now hold anything
             st.safe.discard(sm.group(1))
