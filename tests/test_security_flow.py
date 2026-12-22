@@ -273,3 +273,61 @@ def test_server_replies_are_not_request_data():
 def test_ruby_send_checks_method_name_only():
     rb = "def update\n  account.send(update_method, params)\n  account.send(params[:m])\nend\n"
     assert _kinds("s.rb", rb) == ["code"]
+
+
+def test_round6_false_alarms():
+    from sam_reviewer.security.flow import analyze
+
+    def kinds(path, src):
+        return [h.kind for h in analyze(path, list(enumerate(src.splitlines(), 1))) if not h.kind.startswith("clear:")]
+
+    # a failed allow-list check replaces the value in the else branch
+    src = (
+        "def go(request):\n"
+        "    url = request.GET.get('next')\n"
+        "    if url and safe_for_redirect(url):\n"
+        "        log(url)\n"
+        "    else:\n"
+        "        url = reverse('home')\n"
+        "    return HttpResponseRedirect(url)\n"
+    )
+    assert kinds("v.py", src) == []
+    # without the else, the redirect is still reported
+    assert kinds("v.py", src.replace("    else:\n        url = reverse('home')\n", "")) == ["redirect"]
+    # typed ids and enums, basenames and file objects
+    fa = (
+        "@router.get('/{rid}/{name}')\n"
+        "def img(rid: UUID4, name: ImageType, up: UploadFile):\n"
+        "    p = Path(up.filename).name\n"
+        "    shutil.copyfileobj(up.file, buf)\n"
+        "    return FileResponse(base / str(rid) / name.value)\n"
+    )
+    assert kinds("r.py", fa) == []
+    # a stored record looked up by name is not the request value
+    go = (
+        "func keys(w http.ResponseWriter, r *http.Request) {\n"
+        "\tname := r.URL.Query().Get(\"u\")\n"
+        "\tuser, _ := db.Users().GetByUsername(ctx, name)\n"
+        "\tw.Write(user.Keys)\n"
+        "}\n"
+    )
+    assert kinds("a.go", go) == []
+    # ruby: fixed tables, record lookups, route options, path-only parses
+    rb = (
+        "def a\n"
+        "  act = ACTIONS.fetch(params[:a])\n"
+        "  Credit.public_send(act, 1)\n"
+        "end\n"
+        "def b\n"
+        "  lock = Lock.find(params[:id])\n"
+        "  redirect_to \"#{lock.path}/manage\"\n"
+        "end\n"
+        "def c\n"
+        "  redirect_to(args.merge({ i: params[:i] }))\n"
+        "  redirect_to(Addressable::URI.parse(params[:d]).path)\n"
+        "end\n"
+        "def d\n"
+        "  redirect_to params[:d]\n"
+        "end\n"
+    )
+    assert kinds("c.rb", rb) == ["redirect"]

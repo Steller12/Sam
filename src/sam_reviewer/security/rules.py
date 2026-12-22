@@ -72,6 +72,9 @@ class Rule:
     exclude_files: tuple[str, ...] = ()
     yaml_blocks: tuple[str, ...] = ()  # only inside these YAML keys (e.g. run, script)
     in_tests: bool = False  # also check test files
+    # For YAML files only: the whole file must match this, when the whole file is known.
+    # Keeps container settings from firing on app config that reuses a key like `privileged`.
+    yaml_file_has: re.Pattern[str] | None = None
     bad: tuple[tuple[str, str], ...] = ()  # (filename, line) that must match
     good: tuple[tuple[str, str], ...] = ()  # (filename, line) that must not match
 
@@ -131,6 +134,12 @@ REQ = (
     r"(?:request\.(?:args|form|values|json|data|files|cookies|headers|GET|POST|query_params|path_params|body|get_json)"
     r"|req\.(?:query|body|params|cookies|headers)|params\[|\$_(?:GET|POST|REQUEST|COOKIE|SERVER|FILES)"
     r"|r\.(?:URL\.Query|FormValue|PostFormValue)|ctx\.(?:query|request\.body|params))"
+)
+
+WEAK_HASH_USE = (
+    r"(?:\b(?:md5|sha1)\s*\(|hashlib\.(?:md5|sha1)\b|\b(?:md5|sha1)\.(?:new|sum|create|digest|hexdigest|computehash|hashdata)\b"
+    r"|digest::(?:md5|sha1)\b|createhash\(\s*[\"'](?:md5|sha1)|getinstance\(\s*[\"'](?:md5|sha-?1)\b|[\"'](?:md5|sha-?1)[\"']|digestutils\.(?:md5|sha1)"
+    r"|\b(?:md5|sha1)(?:crypto)?(?:serviceprovider|managed)\b|\bmd5_|_md5\b|sha1_hex|md5_hex)"
 )
 
 RULES: list[Rule] = [
@@ -349,7 +358,9 @@ RULES: list[Rule] = [
         _re(r"\.(?:innerHTML|outerHTML)\s*[+]?=(?!\s*[\"'`][^$]*[\"'`]\s*;?\s*$)|\binsertAdjacentHTML\(|\bdocument\.write(?:ln)?\(|dangerouslySetInnerHTML|\bv-html\b|bypassSecurityTrust(?:Html|Script|Url|ResourceUrl|Style)\(|\$\(\s*[\w.]+\s*\)\.html\(\s*[\w.]|\{\{\{[^}]+\}\}\}"),
         "Writing untrusted text as HTML lets an attacker inject `<img src=x onerror=...>` and run script as the logged-in user (stealing sessions, acting as them).",
         "Use `textContent` or let the framework escape it; if HTML is really needed, sanitize with DOMPurify first.",
-        unless=_re(r"DOMPurify\.sanitize|sanitizeHtml\(|\.innerHTML\s*=\s*[\"'`]{2}"),
+        unless=_re(r"DOMPurify\.sanitize|sanitizeHtml\(|\.innerHTML\s*=\s*[\"'`]{2}|\.innerHTML\s*=\s*`(?:[^`$]|\$\{\s*(?:locale|i18n\.t|I18n\.t|t|__|gettext)\(\s*[\"'][^\"'`]+[\"']\s*\)\s*\})*`"),
+        # Plain-text templates (emails, chat messages) are not HTML.
+        exclude_files=("**/*.text.*", "**/*.txt.*", "*.text.*", "*.txt.*"),
         bad=(("a.js", "el.innerHTML = comment.text;"), ("a.jsx", "<div dangerouslySetInnerHTML={{ __html: bio }} />"), ("a.vue", "<p v-html=\"msg\"></p>")),
         good=(("a.js", "el.textContent = comment.text;"), ("a.js", "el.innerHTML = '';"), ("a.js", "el.innerHTML = DOMPurify.sanitize(html);")),
     ),
@@ -358,9 +369,10 @@ RULES: list[Rule] = [
         _re(r"\bmark_safe\(|\|\s*safe\b|\{%\s*autoescape\s+(?:off|false)|autoescape\s*=\s*False|\bMarkup\(\s*(?:f[\"']|[a-z_])|\.html_safe\b|\braw\(\s*[a-z@]|<%==|\btemplate\.(?:HTML|JS|URL)\(\s*[a-zA-Z_]|th:utext|escapeXml\s*=\s*\"false\""),
         "Turning escaping off for a value that users can influence lets them inject script into everyone's page.",
         "Keep autoescaping on; build safe HTML with the framework's helpers (`format_html`, `content_tag`).",
-        unless=_re(r"\|\s*(?:dump|tojson|json|to_json)\s*\|\s*safe|\btojson\b"),
-        bad=(("a.py", "return mark_safe(user.bio)"), ("page.html", "<p>{{ comment | safe }}</p>"), ("a.go", "return template.HTML(input)")),
-        good=(("a.py", "return format_html('<b>{}</b>', name)"),),
+        # Constants, already-sanitized values and developer-written help text are not user input.
+        unless=_re(r"\|\s*(?:dump|tojson|json|to_json)\s*\|\s*safe|\btojson\b|[\"'][^\"'#{]*[\"']\s*\.html_safe\b|\bsanitiz\w*\s*\.html_safe\b|\bhelp_text\s*\|\s*safe|\bmark_safe\(\s*[\"'][^\"'%{]*[\"']\s*\)"),
+        bad=(("a.py", "return mark_safe(user.bio)"), ("a.erb", "<%= @page.body.html_safe %>"), ("page.html", "<p>{{ comment | safe }}</p>"), ("a.go", "return template.HTML(input)")),
+        good=(("a.py", "return format_html('<b>{}</b>', name)"), ("a.rb", 'end: "</span>".html_safe,'), ("a.rb", "return sanitized.html_safe if sanitized")),
     ),
     Rule(
         "php-echo-request", "Request data echoed into the page", "major", "high", "CWE-79", "A05:2025 Injection", PHP,
@@ -374,7 +386,7 @@ RULES: list[Rule] = [
     # -------------------------------------------------- path, ssrf, redirect
     Rule(
         "path-from-request", "File path built from request data", "major", "medium", "CWE-22", "A01:2025 Broken Access Control", CODE,
-        _re(r"(?:\bopen|send_file|send_from_directory|FileResponse|sendFile|readFile\w*|createReadStream|os\.path\.join|path\.join|path\.resolve|File(?:InputStream)?|Paths\.get|include|require(?:_once)?|file_get_contents|fopen|unlink|os\.remove)\s*\(?[^;\n]*" + REQ),
+        _re(r"(?:\bopen|send_file|send_from_directory|FileResponse|sendFile|readFile\w*|createReadStream|os\.path\.join|path\.join|path\.resolve|File(?:InputStream)?|Paths\.get|(?<![\w.:$])(?:include|require)(?:_once)?\b(?![?!_])|file_get_contents|fopen|unlink|os\.remove)\s*\(?[^;\n]*" + REQ),
         "`../../etc/passwd` (or an absolute path) in the parameter reads or overwrites files outside the intended folder. In PHP `include` it can also run remote code.",
         "Resolve the path and check it stays under the base directory (`os.path.realpath` + `commonpath`, `path.resolve` + `startsWith`), or map IDs to files server-side. Use `werkzeug.utils.secure_filename` for uploads.",
         unless=_re(r"secure_filename|basename\("),
@@ -449,7 +461,8 @@ RULES: list[Rule] = [
     ),
     Rule(
         "weak-hash-for-secrets", "MD5 or SHA-1 used for passwords or tokens", "major", "medium", "CWE-328", "A04:2025 Cryptographic Failures", CODE,
-        _re(r"(?i)(?:" + SENSITIVE_WORDS + r").{0,60}\b(?:md5|sha1|sha-1)\b|\b(?:md5|sha1)\b.{0,60}" + SENSITIVE_WORDS),
+        # The hash has to be used (a call, an algorithm name), not just named (GetBySHA1, a Sha1 field).
+        _re(r"(?i)(?:" + SENSITIVE_WORDS + r").{0,60}" + WEAK_HASH_USE + r"|" + WEAK_HASH_USE + r".{0,60}" + SENSITIVE_WORDS),
         "Fast hashes are cracked at billions of guesses per second (hashcat, John the Ripper), so leaked password hashes become passwords.",
         "Hash passwords with Argon2id, scrypt or bcrypt; use HMAC-SHA-256 for tokens and signatures.",
         unless=_re(r"usedforsecurity\s*=\s*False"),
@@ -734,6 +747,7 @@ RULES: list[Rule] = [
         "Drop these settings; run as a non-root user with `allowPrivilegeEscalation: false` and only the capabilities needed.",
         # CI, dev-container and end-to-end setups mount the Docker socket on purpose.
         exclude_files=WORKFLOWS + ("**/ci/**", "**/.devcontainer/**", "**/*devcontainer*", "**/*e2e*/**", "**/*e2e*"),
+        yaml_file_has=_re(r"(?m)^\s*(?:-\s*)?(?:image|containers|services|securityContext|volumes|kind):"),
         bad=(("deploy.yaml", "          privileged: true"), ("compose.yml", "      - /var/run/docker.sock:/var/run/docker.sock")),
         good=(("deploy.yaml", "          allowPrivilegeEscalation: false"),),
     ),
@@ -837,6 +851,8 @@ def scan_patch(fp: FilePatch, rules: list[Rule] | None = None) -> list[Hit]:
     if any(glob_match(p, name) for p in DOC_FILES):
         return []
     active = [r for r in (rules or RULES) if r.applies_to(fp.path)]
+    if fp.full_text is not None and name.lower().endswith((".yaml", ".yml")):
+        active = [r for r in active if r.yaml_file_has is None or r.yaml_file_has.search(fp.full_text)]
     if not active:
         return []
     test = is_test_path(fp.path)

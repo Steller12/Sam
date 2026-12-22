@@ -23,7 +23,7 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("Anthropic API key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}")),
     ("OpenAI API key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{32,}")),
     ("Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
-    ("Slack webhook", re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9/]{20,}")),
+    ("Slack webhook", re.compile(r"https://hooks\.slack\.com/services/T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,}")),
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b")),
     ("Stripe secret key", re.compile(r"\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b")),
     ("Private key", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----")),
@@ -37,7 +37,7 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 # Obvious placeholders are not reported.
-PLACEHOLDER_RE = re.compile(r"(?i)(example|placeholder|dummy|changeme|your[_-]?|xxxx|<[^>]+>|\$\{|\{\{)")
+PLACEHOLDER_RE = re.compile(r"(?i)(example|placeholder|dummy|changeme|redacted|your[_-]?|xxxx|<[^>]+>|\$\{|\{\{)")
 
 # Well-known default or test passwords in connection URLs, such as RabbitMQ's
 # guest:guest or a local postgres:postgres. Reporting these is noise.
@@ -48,18 +48,20 @@ DEFAULT_PASSWORDS = {
 
 
 # Values written by hand for docs and tests: alphabet or digit runs, one repeated character.
-FAKE_VALUE_RE = re.compile(r"(?i)abcdefgh|bcdefghi|12345678|23456789|(.)\1{7,}")
+FAKE_VALUE_RE = re.compile(r"(?i)abcdefgh|bcdefghi|12345678|23456789|(.)\1{7,}|a1b2c3d4|1a2b3c4d")
+# Shopping and signed links carry an AWS key ID in the query by design; the ID alone is public.
+PUBLIC_KEY_ID_RE = re.compile(r"(?i)(?:SubscriptionId|AWSAccessKeyId|X-Amz-Credential)=$")
 
 # Database URLs in tests and docs are almost always local or fake. Templates
 # such as {password}, %s or *** are filled in at runtime.
-DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc", ".markdown", ".ipynb")
+DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc", ".markdown", ".ipynb", ".po", ".pot")
 TEMPLATE_PASSWORD_RE = re.compile(r"[{}*$%]|^:")
 # Words that only show up in made-up values.
 FAKE_WORD_RE = re.compile(r"(?i)test|fake|mock|dummy|sample|demo|secretpass|mypass")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
 # A private key in a source file is only a leak when the key body is there too.
 # A line with just the header is a constant, a parser, a placeholder or a stub.
-KEY_FILE_SUFFIXES = (".pem", ".key", ".p8", ".ppk", ".asc", ".env", ".json", ".yaml", ".yml", ".cfg", ".ini", ".conf")
+KEY_FILE_SUFFIXES = (".pem", ".key", ".p8", ".ppk", ".asc", ".env")
 KEY_BODY_RE = re.compile(r"PRIVATE KEY-----(?:\\[rn]|\s)*[A-Za-z0-9+/=]{40,}")
 KEY_BODY_LINE_RE = re.compile(r"[A-Za-z0-9+/=]{40,}")
 
@@ -101,6 +103,8 @@ def scan_patch(fp: FilePatch) -> list[SecretFinding]:
                 continue
             if PLACEHOLDER_RE.search(m.group(0)) or _is_default_credential(m) or FAKE_VALUE_RE.search(m.group(0)):
                 continue
+            if kind == "AWS access key ID" and PUBLIC_KEY_ID_RE.search(text[max(0, m.start() - 20) : m.start()]):
+                continue
             if sample and (FAKE_WORD_RE.search(m.group(0)) or sum(c.isdigit() for c in m.group(0)) < 2):
                 continue
             if kind == "Database URL with password":
@@ -110,8 +114,8 @@ def scan_patch(fp: FilePatch) -> list[SecretFinding]:
                 if m.group("host").lower() in LOCAL_HOSTS:
                     continue
             if kind == "Private key":
-                if sample or "placeholder" in text.lower():
-                    continue
+                if sample or "placeholder" in text.lower() or FAKE_WORD_RE.search(text[: m.start()]):
+                    continue  # a test fixture named as one (TEST_FAKE_RSA_KEY = "-----BEGIN ...")
                 has_body = KEY_BODY_RE.search(text) or KEY_BODY_LINE_RE.fullmatch(following.strip().strip("\"'`,"))
                 if not has_body and not fp.path.lower().endswith(KEY_FILE_SUFFIXES):
                     continue

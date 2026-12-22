@@ -62,6 +62,9 @@ JAVA_PARAM = re.compile(
     r"(?:\([^)]*\))?\s+(?:final\s+)?[\w<>\[\],.?]+(?:<[^>]*>)?\s+(\w+)"
 )
 
+# Parameter types that cannot carry text (FastAPI and friends check them before the function runs).
+TYPED_SAFE = re.compile(r"^(?:int|float|bool|Decimal|UUID\d?|uuid\.UUID|pydantic\.UUID\d|date|datetime|time|timedelta|[A-Z]\w*(?:Enum|Type|Kind|Status))\b(?!\s*\|\s*str)")
+
 # ------------------------------------------------------------------ sanitizers
 # Calls whose result is safe to use: numbers, escaping, fixed file names.
 SANITIZER = re.compile(
@@ -73,7 +76,7 @@ SANITIZER = re.compile(
     r"|htmlspecialchars|htmlentities|strip_tags|sanitize\w*|bleach\.clean|clean_html|DOMPurify\.sanitize|xss\.\w+"
     r"|jsonify|json\.dumps|JSON\.stringify|\w*dump_response|model_dump\w*|jsonable_encoder|to_json\w*|re\.escape|regexp\.QuoteMeta|Pattern\.quote|ESAPI\.\w+(?:\(\))?\.\w+|Encode\.\w+"
     r"|(?:hashlib|bcrypt|crypto)\.\w+|base64\.\w*encode\w*|Base64\.\w*[Ee]ncode\w*|filter_var|\w*safe_url\w*|url_has_allowed_host_and_scheme"
-    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*)\s*\("
+    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|format_html|conditional_escape|(?:urllib\.parse\.)?(?:quote|quote_plus|urlencode)|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*)\s*\("
 )
 
 # ------------------------------------------------------------------ sinks
@@ -85,6 +88,7 @@ class Sink:
     needs: re.Pattern[str] | None = None  # the file must mention this (e.g. ldap) for the sink to count
     string_arg: bool = False  # the first argument must be a string literal being built
     body: bool = False  # a response body: only text counts (objects and bytes are sent as JSON or files)
+    unless: re.Pattern[str] | None = None  # the line is the start of a safe pattern (e.g. a basename or a normalize check)
 
 
 def _s(kind: str, pattern: str, **kw) -> Sink:
@@ -105,7 +109,8 @@ SINKS: dict[str, list[Sink]] = {
         _s("cmd", r"\bos\.(?:system|popen|popen2|popen3|execl|execlp|execv|execvp|spawnl|spawnlp)\(|\bcommands\.getoutput\(|\bsubprocess\.(?:getoutput|getstatusoutput)\(", first_arg=True),
         _s("cmd", r"\bsubprocess\.(?:call|run|Popen|check_output|check_call)\((?=[^)]*shell\s*=\s*True)", first_arg=True),
         _s("cmd", r"\bsubprocess\.(?:call|run|Popen|check_output|check_call)\(\s*(?![\[(])", first_arg=True),
-        _s("path", r"(?<![\w.])open\(|\b(?:io|codecs)\.open\(|\bos\.(?:remove|unlink|rmdir|removedirs|rename|replace|listdir|scandir|makedirs|mkdir|chmod|chown|truncate)\(|\bshutil\.(?:copy\w*|move|rmtree)\(|\bsend_file\(|\bFileResponse\(|\bpathlib\.Path\(|(?<![\w.])Path\(", first_arg=True),
+        _s("path", r"(?<![\w.])open\(|\b(?:io|codecs)\.open\(|\bos\.(?:remove|unlink|rmdir|removedirs|rename|replace|listdir|scandir|makedirs|mkdir|chmod|chown|truncate)\(|\bshutil\.(?:copy(?!fileobj)\w*|move|rmtree)\(|\bsend_file\(|\bFileResponse\(|\bpathlib\.Path\(|(?<![\w.])Path\(", first_arg=True,
+           unless=re.compile(r"(?<![\w.])(?:pathlib\.)?Path\((?:[^()]|\([^()]*\))*\)\.(?:name|stem|suffix)\b")),
         _s("xss", r"\b(?:make_response|HttpResponse|HTMLResponse)\(|(?<![\w.])Response\(", body=True),
         _s("xss", r"\b(?:render_template_string|Markup|mark_safe)\("),
         _s("redirect", r"\b(?:redirect|HttpResponseRedirect|HttpResponsePermanentRedirect|RedirectResponse)\(", first_arg=True),
@@ -132,7 +137,8 @@ SINKS: dict[str, list[Sink]] = {
     "java": [
         _s("sql", SQL_CALLS.replace(r"|QueryRow|QueryContext|ExecContext|QueryRowContext|Queryx|Select|Get|NamedExec|MustExec", "") + r"|\b(?:jdbcTemplate|template|jdbc|namedParameterJdbcTemplate)\.(?:query\w*|update|execute)\(", first_arg=True),
         _s("cmd", r"\.exec\(|\bnew\s+ProcessBuilder\(|\.command\("),
-        _s("path", r"\bnew\s+(?:java\.io\.)?(?:File|FileInputStream|FileOutputStream|FileReader|FileWriter|RandomAccessFile|PrintWriter)\(|\b(?:Paths\.get|Path\.of)\(|\bFiles\.(?:readAllBytes|readAllLines|readString|newInputStream|newOutputStream|newBufferedReader|newBufferedWriter|write|writeString|delete|deleteIfExists|copy|move|lines|exists|createFile)\("),
+        _s("path", r"\bnew\s+(?:java\.io\.)?(?:File|FileInputStream|FileOutputStream|FileReader|FileWriter|RandomAccessFile|PrintWriter)\(|\b(?:Paths\.get|Path\.of)\(|\bFiles\.(?:readAllBytes|readAllLines|readString|newInputStream|newOutputStream|newBufferedReader|newBufferedWriter|write|writeString|delete|deleteIfExists|copy|move|lines|exists|createFile)\(",
+           unless=re.compile(r"(?:Paths\.get|Path\.of)\((?:[^()]|\([^()]*\))*\)\s*\.\s*(?:normalize|toRealPath)\(|\.getCanonical(?:Path|File)\(")),
         _s("xss", r"\.getWriter\(\)\.(?:print|println|write|format|printf|append)\(|(?<!System\.)\b(?:out|writer|pw|printWriter)\.(?:print|println|write|format|printf|append)\("),
         _s("redirect", r"\.sendRedirect\(|\.setHeader\(\s*\"Location\"|\.addHeader\(\s*\"Location\"", first_arg=True),
         _s("ssrf", r"\bnew\s+(?:java\.net\.)?URL\(|\bURI\.create\(|\bnew\s+Http(?:Get|Post|Put|Delete)\(|\brestTemplate\.\w+\(|\bWebClient\.create\(", first_arg=True),
@@ -146,7 +152,8 @@ SINKS: dict[str, list[Sink]] = {
         _s("sql", r"\.(?:Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Queryx|QueryRowx|Select|Get|NamedExec|MustExec|Raw)\(\s*(?:ctx\s*,\s*)?", first_arg=False, needs=re.compile(r"database/sql|sqlx|gorm|pgx")),
         _s("cmd", r"\bexec\.Command(?:Context)?\(", first_arg=False),
         _s("path", r"\bos\.(?:Open|OpenFile|ReadFile|WriteFile|Remove|RemoveAll|Create|Mkdir|MkdirAll|Rename|ReadDir)\(|\bioutil\.(?:ReadFile|WriteFile|ReadDir)\(", first_arg=True),
-        _s("xss", r"\bfmt\.Fprint(?:f|ln)?\(\s*w\b|\bw\.Write\(|\bio\.WriteString\(\s*w\b|\btemplate\.(?:HTML|JS|URL|HTMLAttr)\("),
+        _s("xss", r"\bfmt\.Fprint(?:f|ln)?\(\s*w\b|\bw\.Write\(|\bio\.WriteString\(\s*w\b", body=True),
+        _s("xss", r"\btemplate\.(?:HTML|JS|URL|HTMLAttr)\("),
         _s("redirect", r"\bhttp\.Redirect\(\s*w\s*,\s*r\s*,", first_arg=False),
         _s("ssrf", r"\bhttp\.(?:Get|Post|Head|NewRequest|NewRequestWithContext|PostForm)\(", first_arg=False),
     ],
@@ -279,8 +286,14 @@ def _balanced(text: str, start: int) -> int:
     return len(text)
 
 
+POSTFIX_SAFE = re.compile(
+    r"(?:(?:Addressable::)?URI\.parse|(?:pathlib\.)?(?:Pure)?Path)\((?:[^()]|\([^()]*\))*\)\.(?:path|name|stem|suffix)\b"
+)
+
+
 def strip_sanitized(expr: str) -> str:
     """Drop sanitizer calls (with their arguments) from an expression."""
+    expr = POSTFIX_SAFE.sub("0", expr)
     out, pos = [], 0
     for m in SANITIZER.finditer(expr):
         if m.start() < pos:
@@ -359,12 +372,14 @@ VALIDATES = re.compile(
     r"|\bre\.(?:match|fullmatch|search)\(|\bregexp\.MatchString\(|\bpreg_match\(|\bin_array\(|\bctype_\w+\(|\bfilter_var\("
     r"|[\"'][^\"'\s]{1,3}[\"']\s+in\s+[\w.]+|\b(?:is_?valid\w*|isValid\w*|is_?safe\w*|isSafe\w*|is_?allowed\w*|isAllowed\w*|validate\w*)\(|\b(?:ALLOWED|ALLOWLIST|WHITELIST)\w*|\ballow(?:ed)?_?(?:list|hosts|values|names)\b"
     r"|\burl_has_allowed_host_and_scheme\(|\bis_?(?:[Ss]ite|[Ll]ocal|[Ii]nternal|[Rr]elative|[Ss]ame)\w*\("
+    r"|\b_?\w*(?:allow|safe|trusted|valid)\w*_?redirect\w*\(|\b_?\w*redirect\w*_?(?:allowed|safe|trusted|valid)\w*\("
 )
 # An allow-list check: inside `if is_safe(x):` (or `x in ALLOWED`), x is safe.
 POS_VALIDATES = re.compile(
     r"\b(?:is_?valid\w*|isValid\w*|is_?safe\w*|isSafe\w*|is_?allowed\w*|isAllowed\w*|validate\w*|url_has_allowed_host_and_scheme)\("
     r"|\bis_?(?:[Ss]ite|[Ll]ocal|[Ii]nternal|[Rr]elative|[Ss]ame)\w*\(|(?<!not)\s+in\s+[A-Z][A-Z_]{2,}\b|(?<!not)\s+in\s*[\[\(\{]"
     r"|\bin_array\(|\b(?:ALLOWED|ALLOWLIST|WHITELIST)\w*\.(?:includes|contains|has|containsKey)\(|\][\s)]*\.includes\("
+    r"|\b_?\w*(?:allow|safe|trusted|valid)\w*_?redirect\w*\(|\b_?\w*redirect\w*_?(?:allowed|safe|trusted|valid)\w*\("
 )
 NEGATED = re.compile(r"\bnot\b|!(?!=)|[=!]=+\s*(?:false|False|None|nil|null)\b")
 LEAVES = re.compile(r"^\s*(?:return\b|raise\b|throw\b|abort\(|continue\b|break\b|exit\b|die\b|http\.Error\(|halt\b|redirect_to\b|head\s+:)")
@@ -384,7 +399,10 @@ STRINGY = re.compile(
 LOOKUP = re.compile(
     r"\b(?:\w+_by_\w+|get_by_\w+|findBy\w+|findById|findOne|findByPk|find_one|get_object_or_404|get_or_404|first_or_404|get_list_or_404|getById|getOne"
     r"|[A-Z]\w*(?:DAO|Dao|Repository|Repo)\.\w+|objects\.(?:get|filter|get_or_create|select_related|prefetch_related)|query\.(?:get|filter_by|filter)"
-    r"|find(?:Unique|First|Many|All)\w*)\s*\(|\.get\(\s*(?:pk|id)\s*="
+    r"|find(?:Unique|First|Many|All)\w*|(?:Get|Find|Load|Fetch|Lookup)By\w+|[A-Z]\w*\.find(?:_by)?!?|[A-Z]\w*(?:::[A-Z]\w*)+\.(?:create|retrieve))\s*\("
+    r"|\.get\(\s*(?:pk|id)\s*="
+    # a pick from a fixed table or allow-list: the result is one of the table's own values
+    r"|(?<![\w.$])[A-Z][A-Z0-9_]{2,}(?:\.(?:fetch|get|detect|find)\b|\[)|::[A-Z][A-Z0-9_]{2,}\.(?:detect|find|fetch)\b"
 )
 FIXED_TARGET = re.compile(r"[\w}\]][/?#=&]|^[\"'`]?[/?#=&]\w")
 KEYED_LHS = re.compile(r"^\s*(?P<base>\$?[\w$]+)\[\s*(?P<q>[\"'])(?P<key>[^\"']+)(?P=q)\s*\]\s*$")
@@ -601,6 +619,9 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                 if in_route:
                     for p in re.split(r",", params.split(")")[0]):
                         name = p.split(":")[0].split("=")[0].strip().lstrip("*")
+                        ann = p.split(":", 1)[1].split("=")[0].strip() if ":" in p else ""
+                        if TYPED_SAFE.match(ann):
+                            continue  # numbers, ids, dates and enums cannot carry a payload
                         if name and name not in ("self", "cls", "request", "req") and "Depends(" not in p:
                             st.tainted[name] = (nos[0], ind + 4)
             if lang == "java":
@@ -667,6 +688,28 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
         if gm and names and positive:
             # inside `if is_safe(x):` x is safe; the taint comes back after the block
             aside = {n: st.tainted.pop(n) for n in guard_names(gm.group("cond")) if n in st.tainted}
+            # `if ok(x): ... else: x = DEFAULT` leaves x safe after the whole if/else
+            in_else = False
+            for _, nxt in logical[idx + 1:idx + 30]:
+                if not nxt.strip():
+                    continue
+                ni = _indent(nxt)
+                if ni < ind or (ni == ind and not in_else and not ELSE_RE.match(nxt) and not nxt.strip().startswith("}")):
+                    break
+                if ni == ind and ELSE_RE.match(nxt):
+                    if in_else or not re.match(r"\s*(?:\}\s*)?else\b(?!\s*if)", nxt):
+                        break
+                    in_else = True
+                    continue
+                if in_else and ni == ind:
+                    break
+                rm = assign.match(nxt) if in_else else None
+                if rm:
+                    done = set(_lhs_names(rm.group("lhs"), lang)) & set(aside)
+                    if done and tainted_in(rm.group("rhs")) is None:
+                        for n in done:
+                            aside.pop(n)
+                            st.safe.add(n)
             if aside:
                 st.scoped.append((ind, aside))
                 st.safe |= set(aside)
@@ -708,6 +751,8 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
             else:
                 seg = text[m.start():]
             arg = _first_arg(seg) if sink.first_arg else seg
+            if sink.unless and sink.unless.search(text[m.start():]):
+                continue
             if sink.string_arg and not re.match(r"\s*[\"'`]", arg):
                 continue
             if sink.kind == "sql" and lang != "rb" and re.match(r"\s*[\"'`]", arg) and not re.search(r"[\"'`]\s*(?:\+|\.|%|\.format)|\$\{|#\{|\{[\w.]+\}|\$\w", arg):
@@ -726,6 +771,10 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                     continue  # an object, bytes or a status: sent as JSON or a file, not an HTML page
             if sink.kind == "redirect" and lang == "rb" and re.match(r"\s*(?:redirect_to\b)?\s*\(?\s*\w+_(?:path|url)\b", arg):
                 continue  # a named route of the app itself
+            if sink.kind == "redirect" and lang == "rb" and re.match(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:\{|[\w.]+\.merge\(|\w+:\s)", arg) and "host:" not in arg:
+                continue  # route options (controller, action, params): the app builds its own URL
+            if sink.kind == "redirect" and lang in ("py", "rb") and re.fullmatch(r"\s*(?:redirect_to\b)?\s*\(?\s*request\.(?:path|path_info|fullpath|original_fullpath|get_full_path\(\))\s*\)?\s*", arg):
+                continue  # back to the page that was asked for, on this site
             if sink.kind == "redirect" and st.same_origin and re.fullmatch(r"\s*([\w$]+)(?:\.(?:href|pathname)|\.toString\(\))?\s*", arg) and arg.strip().split(".")[0] in st.same_origin:
                 continue  # the page's own address with a changed query
             origin = tainted_in(arg)
@@ -842,6 +891,8 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                 if origin is not None:
                     st.tainted[wm.group("lhs")] = (origin, ind)
         for mm in MUTATE.finditer(text):
+            if lang == "rb" and re.search(r"\.(?:update|set)\(", mm.group(0)):
+                continue  # ActiveRecord update saves fields; the record is still a record
             if re.search(r"\.(?:append|Append|AppendFormat|WriteString|concat|push)\(", mm.group(0)) and STRINGY.search(mm.group("args")):
                 st.text.add(mm.group("obj"))
             if not all_safe(mm.group("args").rsplit(")", 1)[0]):

@@ -80,3 +80,22 @@ def test_made_up_and_local_values_are_not_reported():
     assert scan_patch(_fp(["url = 'postgresql://admin:secretpass@db.example.net/x'"])) == []
     assert scan_patch(_fp(["url = 'postgres://ro:Xk2pLm9q@localhost:5432/app'"])) == []
     assert scan_patch(_fp(["url = 'postgres://ro:Xk2pLm9q@db.internal:5432/app'"]))
+
+
+def test_public_key_ids_and_hand_made_values_are_not_reported():
+    from sam_reviewer.diff import whole_file_patch
+
+    shop = '<a href="https://shop.example/dp/B00?SubscriptionId=AKIAJ7IODE3ZIX6FGTPB&amp;tag=x">'
+    assert scan_patch(whole_file_patch("page.html", shop)) == []
+    assert scan_patch(whole_file_patch("a.py", 'k = "AKIAJ7IODE3ZIX6FGTPB"\n'))
+    fake = 'key = "AIzaA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r"\n'
+    assert scan_patch(whole_file_patch("spec/a_spec.rb", fake)) == []
+
+
+def test_named_test_keys_and_fake_webhooks_are_not_reported():
+    from sam_reviewer.diff import whole_file_patch
+
+    key = 'const TEST_FAKE_RSA_KEY_1: &str = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKjMzEfYyjiWA4R4\n'
+    assert scan_patch(whole_file_patch("src/rsa_keys.rs", key)) == []
+    hook = "url: 'https://hooks.slack.com/services/T01ACME0001/B01HOOK0001/x',\n"
+    assert scan_patch(whole_file_patch("src/conformance.ts", hook)) == []

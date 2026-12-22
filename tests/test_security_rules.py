@@ -184,3 +184,13 @@ def test_sql_concat_with_quoted_literals_and_java_cookies():
     assert "sql-string-concat" not in _ids("a.java", ["String sql = \"SELECT * from USERS where USERNAME=? and PASSWORD=?\";"])
     assert "cookie-flags-off" in _ids("a.java", ["cookie.setSecure(false);"])
     assert "cookie-flags-off" not in _ids("a.py", ["self.allow_insecure = False"])
+
+
+def test_privileged_only_in_container_files():
+    from sam_reviewer.diff import whole_file_patch
+    from sam_reviewer.security.rules import scan_patch as scan
+
+    app = "thumbsup:\n  privileged: true\n  score: 5\n"
+    assert not [h for h in scan(whole_file_patch("config/reactions.yml", app)) if h.rule.id == "container-privileged"]
+    compose = "services:\n  web:\n    image: app\n    privileged: true\n"
+    assert [h for h in scan(whole_file_patch("docker-compose.yml", compose)) if h.rule.id == "container-privileged"]
