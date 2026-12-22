@@ -2,11 +2,12 @@
 
 Sam reviews every change the way an attacker would read it. This page explains what it looks for, where those ideas come from, how it checks them, and what it can't do.
 
-## Three layers
+## Four layers
 
-1. **Pattern rules (free, instant).** About 65 rules run on the lines a change adds, before the model is called. Each rule knows its CWE, its OWASP 2025 category, what an attacker can do with it and how to fix it. `sam rules` lists them.
-2. **Dependency checks (free).** New dependencies are checked for look-alike names, install scripts, git or URL sources, extra package indexes and, for exact versions, published advisories.
-3. **The model, with an attacker's checklist.** The review prompt walks the model through sources and sinks, access control, crypto, failure handling, business logic, supply chain, CI and LLM features. Rule hits that need judgment are handed to it as leads to confirm or drop.
+1. **Line rules (free, instant).** 62 rules run on the lines a change adds, before the model is called. Each rule knows its CWE, its OWASP 2025 category, what an attacker can do with it and how to fix it. `sam rules` lists them.
+2. **Flow tracking (free, instant).** 11 more rules follow request data (query strings, form fields, headers, route parameters) through variables inside one function, in Python, JavaScript and TypeScript, Java, Go, Ruby, PHP and C#. They report when that data reaches SQL, a shell, a file path, HTML, a redirect, an outgoing request, `eval`, a deserializer, XPath, LDAP or a session key, and they stay quiet when it passes a check on the way (an allow-list, an escape function, a number cast, a `safe_join`, a host check). Their hits are leads for the model.
+3. **Dependency checks (free).** New dependencies are checked for look-alike names, install scripts, git or URL sources, extra package indexes and, for exact versions, published advisories.
+4. **The model, with an attacker's checklist.** The review prompt walks the model through sources and sinks, access control, crypto, failure handling, business logic, supply chain, CI and LLM features. Rule hits that need judgment are handed to it as leads to confirm or drop. In pull requests it also gets the whole text of the changed files (up to 40 files), so it can see checks made outside the diff.
 
 How the layers work together:
 
@@ -141,7 +142,8 @@ The dependency check (`dep-known-vulnerability`) wasn't part of this test: it lo
 
 ## What it can't do
 
-- **The rules read one line at a time.** They miss a value that becomes dangerous several lines later (input stored in a variable, then passed to `subprocess` in another function). The model reads the whole diff and catches many of these; CodeQL catches more.
+- **Flow tracking stays inside one function of one file.** It misses request data that is stored, passed to another function or file, or read back from the database before it reaches a dangerous call. The model, which gets the whole changed files, catches some of these; CodeQL catches more.
+- **Most real security bugs are missing or weak checks, which free rules can't see.** On published advisories the free checks flag the exact spot only 8 to 16% of the time (see "Code with known vulnerabilities"). A permission check in the wrong place, an allow-list that can be bypassed or a regex that is too slow look like ordinary code. Only the AI review, which reads the change as a whole, has a chance at those, and its catch rate hasn't been measured because each run spends credit.
 - **The model sees the diff, not the whole codebase.** It can't always tell whether a value was validated elsewhere, so some comments ask you to confirm rather than state a bug.
 - **Known-vulnerability lookups need exact versions.** `requests==2.19.1` is checked; `requests>=2` is not, because the installed version depends on the lock file. The lookup uses GitHub's advisory database with the workflow's `GITHUB_TOKEN`; locally it uses `GITHUB_TOKEN` or `GH_TOKEN` if set, and otherwise GitHub's lower anonymous rate limit. It sends only package names and versions. Turn it off with `advisory_lookup: false` or `sam scan --no-lookup`.
 - **No scanner proves code is safe.** Treat a clean scan as "nothing obvious", not "secure".
@@ -212,6 +214,17 @@ The dependency check (`dep-known-vulnerability`) wasn't part of this test: it lo
 | `iac-public-exposure` | Cloud resource open to the internet | major | medium | CWE-284 |
 | `iac-wildcard-iam` | IAM policy allows everything | major | medium | CWE-732 |
 | `iac-encryption-off` | Storage encryption turned off | minor | high | CWE-311 |
+| `flow-sql-injection` | Request data reaches a SQL query | major | medium | CWE-89 |
+| `flow-command-injection` | Request data reaches a shell command | critical | medium | CWE-78 |
+| `flow-path-traversal` | Request data reaches a file path | major | medium | CWE-22 |
+| `flow-xss` | Request data written into a page | major | medium | CWE-79 |
+| `flow-open-redirect` | Request data picks a redirect target | minor | medium | CWE-601 |
+| `flow-ssrf` | Request data picks a URL the server calls | major | medium | CWE-918 |
+| `flow-code-injection` | Request data reaches code evaluation | critical | medium | CWE-94 |
+| `flow-deserialization` | Request data is deserialized | critical | medium | CWE-502 |
+| `flow-xpath-injection` | Request data reaches an XPath query | major | medium | CWE-643 |
+| `flow-ldap-injection` | Request data reaches an LDAP filter | major | medium | CWE-90 |
+| `flow-trust-boundary` | Request data chooses a session key | minor | medium | CWE-501 |
 | `dep-known-vulnerability` | Dependency version with a known vulnerability | major | high | CWE-1395 |
 | `dep-typosquat` | Package name looks like a typo of a popular package | major | medium | CWE-1357 |
 | `dep-install-script` | Install-time script added | minor | medium | CWE-506 |

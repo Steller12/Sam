@@ -475,11 +475,11 @@ RULES: list[Rule] = [
     ),
     Rule(
         "weak-cipher", "Broken cipher or mode", "major", "high", "CWE-327", "A04:2025 Cryptographic Failures", CODE,
-        _re(r"\bAES\.MODE_ECB\b|[\"']AES/ECB|aes-\d+-ecb|modes\.ECB\(|\bDES(?:ede)?(?:\.new|Cipher|/|-)|\bRC4(?:\.new\(|\()|\bARC4(?:\.new\(|\()|createCipher\(|\bBlowfish(?:\.new\(|\(|\.MODE_)|algorithms\.(?:Blowfish|ARC4|TripleDES)\(|[\"'](?:(?:bf|des|des-ede3?)-(?:cbc|ecb|cfb|ofb)|blowfish|rc4|arc4|des-ede3?)[\"']|createCipheriv\(\s*[\"'](?:des|bf)[\"']|getInstance\(\s*[\"'](?:Blowfish|RC4|ARCFOUR)|key_size\s*=\s*(?:512|1024)\b|modulusLength\s*:\s*(?:512|1024)\b|NewCipher\(.*des\.|crypto/des|crypto/rc4"),
+        _re(r"\bAES\.MODE_ECB\b|[\"']AES/ECB|aes-\d+-ecb|modes\.ECB\(|\bDES(?:ede)?(?:\.new|Cipher|/|-)|\bRC4(?:\.new\(|\()|\bARC4(?:\.new\(|\()|createCipher\(|\bBlowfish(?:\.new\(|\(|\.MODE_)|algorithms\.(?:Blowfish|ARC4|TripleDES)\(|(?:create(?:De)?[Cc]ipheriv\(\s*|openssl_(?:en|de)crypt\([^,]+,\s*)[\"'](?:bf|blowfish|rc4|arc4|des|des-ede3?)(?:-(?:cbc|ecb|cfb|ofb))?[\"']|getInstance\(\s*[\"'](?:Blowfish|RC4|ARCFOUR)|key_size\s*=\s*(?:512|1024)\b|modulusLength\s*:\s*(?:512|1024)\b|NewCipher\(.*des\.|crypto/des|crypto/rc4"),
         "ECB leaks patterns in the plaintext, DES and RC4 are broken, `createCipher` derives a weak key with no IV, and RSA under 2048 bits can be factored.",
         "Use AES-GCM (or ChaCha20-Poly1305) with a random nonce per message, `createCipheriv`, and RSA 3072+ or elliptic-curve keys.",
         bad=(("a.py", "cipher = AES.new(key, AES.MODE_ECB)"), ("a.js", "crypto.createCipher('aes192', pw)"), ("a.py", "c = Blowfish.new(key, Blowfish.MODE_CBC, iv)"), ("a.js", "crypto.createCipheriv('rc4', key, '')"), ("A.java", 'Cipher.getInstance("RC4")'), ("a.py", "rsa.generate_private_key(public_exponent=65537, key_size=1024)")),
-        good=(("a.py", "cipher = AES.new(key, AES.MODE_GCM)"), ("a.js", '"title": "Blowfish",'), ("a.cs", '["fr"] = ["le", "la", "les", "un", "une", "des"],'), ("a.py", "# RC4 is broken, so we use AES")),
+        good=(("a.py", "cipher = AES.new(key, AES.MODE_GCM)"), ("a.js", '"title": "Blowfish",'), ("a.cs", '["fr"] = ["le", "la", "les", "un", "une", "des"],'), ("a.go", '\t"blowfish":   "\\U0001f421",'), ("a.py", "# RC4 is broken, so we use AES")),
     ),
     Rule(
         "insecure-random", "Predictable random used for a security value", "major", "medium", "CWE-338", "A04:2025 Cryptographic Failures", CODE,
@@ -570,11 +570,11 @@ RULES: list[Rule] = [
     ),
     Rule(
         "unrestricted-upload", "Upload saved under the client's file name", "major", "medium", "CWE-434", "A01:2025 Broken Access Control", PY + JS + PHP + JAVA,
-        _re(r"\.save\([^)]*\.filename\)|move_uploaded_file\([^)]*\$_FILES\[[^\]]+\]\[['\"]name['\"]\]|originalname|getOriginalFilename\(\)"),
+        _re(r"\.save\([^)]*\.filename\)|move_uploaded_file\([^)]*\$_FILES\[[^\]]+\]\s*\[\s*['\"]name['\"]\s*\]|\.=?\s*basename\(\s*\$_FILES\[[^\]]+\]\s*\[\s*['\"]name['\"]\s*\]\s*\)|originalname|getOriginalFilename\(\)"),
         "Attackers upload `shell.php` or `../../app.py` and get it executed or overwrite files.",
         "Generate the stored name yourself, check the type from content, and store uploads outside the web root.",
-        unless=_re(r"secure_filename|uuid|basename\("),
-        bad=(("a.py", "f.save(os.path.join(UPLOAD_DIR, f.filename))"), ("a.php", "move_uploaded_file($_FILES['f']['tmp_name'], 'up/' . $_FILES['f']['name']);")),
+        unless=_re(r"secure_filename|uuid|basename\((?!\s*\$_FILES)"),
+        bad=(("a.py", "f.save(os.path.join(UPLOAD_DIR, f.filename))"), ("a.php", "move_uploaded_file($_FILES['f']['tmp_name'], 'up/' . $_FILES['f']['name']);"), ("a.php", "$target_path .= basename( $_FILES[ 'uploaded' ][ 'name' ] );")),
         good=(("a.py", "f.save(os.path.join(UPLOAD_DIR, secure_filename(f.filename)))"),),
     ),
     Rule(
