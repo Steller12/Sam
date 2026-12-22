@@ -99,3 +99,22 @@ def test_named_test_keys_and_fake_webhooks_are_not_reported():
     assert scan_patch(whole_file_patch("src/rsa_keys.rs", key)) == []
     hook = "url: 'https://hooks.slack.com/services/T01ACME0001/B01HOOK0001/x',\n"
     assert scan_patch(whole_file_patch("src/conformance.ts", hook)) == []
+
+
+def test_sample_settings_and_local_compose_stacks_are_not_reported():
+    def found(name, line):
+        fp = file_patch_from_github({"filename": name, "status": "added", "patch": "@@ -0,0 +1,1 @@\n+" + line})
+        return scan_patch(fp)
+
+    url = "DATABASE_URL=postgresql://wallabag:wallapass9@postgres:5432/wallabag"
+    assert found(".env.dev.example", url) == []
+    assert found("podman/env.sample", url) == []
+    assert found(".env.test", url) == []
+    assert found("docker-compose.yml", "  DATABASE_URL: postgresql://app:Zx81secret@db:5432/app") == []
+    assert found("compose.yaml", "  - REDIS=redis://default:filebrowser1@redis:6379") == []
+    assert found("settings.py", "PG = 'postgres://app:STRONG_DB_PASSWORD@db.example.org:5432/x'") == []
+    assert found("settings.py", "PG = 'postgres://sync:powersync_password@db:5432/x'") == []
+    assert found("settings.py", "PG = 'postgres://u:replace-me-with-a-random-string@db/x'") == []
+    # a real-looking password on a real host is still reported, even in a compose file
+    assert [f.kind for f in found("docker-compose.yml", "  DB: postgresql://app:Zx81qPm2@prod-db.corp.io:5432/app")] == ["Database URL with password"]
+    assert [f.kind for f in found("settings.py", "DB = 'postgres://app:s3cr3tpw@db:5432/x'")] == ["Database URL with password"]

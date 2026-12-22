@@ -59,9 +59,10 @@ SOURCES = {
 PY_ROUTE = re.compile(r"^\s*@[\w.]+\.(?:route|get|post|put|patch|delete|api_route|websocket)\(")
 JAVA_PARAM = re.compile(
     r"@(?:RequestParam|PathVariable|RequestHeader|CookieValue|RequestBody|PathParam|QueryParam|FormParam|HeaderParam)"
-    r"(?:\([^)]*\))?\s+(?:final\s+)?[\w<>\[\],.?]+(?:<[^>]*>)?\s+(\w+)"
+    r"(?:\([^)]*\))?\s+(?:final\s+)?(?P<type>[\w<>\[\],.?]+(?:<[^>]*>)?)\s+(?P<name>\w+)"
 )
 
+JAVA_TYPED_SAFE = re.compile(r"^(?:long|int|short|byte|double|float|boolean|Long|Integer|Short|Double|Float|Boolean|UUID|java\.util\.UUID|LocalDate|LocalDateTime|Instant|Date)$")
 # Parameter types that cannot carry text (FastAPI and friends check them before the function runs).
 TYPED_SAFE = re.compile(r"^(?:int|float|bool|Decimal|UUID\d?|uuid\.UUID|pydantic\.UUID\d|date|datetime|time|timedelta|[A-Z]\w*(?:Enum|Type|Kind|Status))\b(?!\s*\|\s*str)")
 
@@ -76,7 +77,7 @@ SANITIZER = re.compile(
     r"|htmlspecialchars|htmlentities|strip_tags|sanitize\w*|bleach\.clean|clean_html|DOMPurify\.sanitize|xss\.\w+"
     r"|jsonify|json\.dumps|JSON\.stringify|\w*dump_response|model_dump\w*|jsonable_encoder|to_json\w*|re\.escape|regexp\.QuoteMeta|Pattern\.quote|ESAPI\.\w+(?:\(\))?\.\w+|Encode\.\w+"
     r"|(?:hashlib|bcrypt|crypto)\.\w+|base64\.\w*encode\w*|Base64\.\w*[Ee]ncode\w*|filter_var|\w*safe_url\w*|url_has_allowed_host_and_scheme"
-    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|format_html|conditional_escape|(?:urllib\.parse\.)?(?:quote|quote_plus|urlencode)|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*|signing\.loads|[\w.]*\.unsign\w*|verify\w*?_?[Jj][Ww][Tt]|jwt\.verify|\w*[Vv]erify(?:Token|Signature|Signed)\w*|(?<!\.)(?:clean|sanitizers?)\.(?!bypass)\w+)\s*\("
+    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|format_html|conditional_escape|(?:urllib\.parse\.)?(?:quote|quote_plus|urlencode)|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*|signing\.loads|[\w.]*\.unsign\w*|verify\w*?_?[Jj][Ww][Tt]|jwt\.verify|\w*[Vv]erify(?:Token|Signature|Signed)\w*|(?<!\.)(?:clean|sanitizers?)\.(?!bypass)\w+|\w*safe_join|secure_?join|SecureJoin|securejoin\.\w+)\s*\("
 )
 
 # ------------------------------------------------------------------ sinks
@@ -136,12 +137,12 @@ SINKS: dict[str, list[Sink]] = {
     ],
     "java": [
         _s("sql", SQL_CALLS.replace(r"|QueryRow|QueryContext|ExecContext|QueryRowContext|Queryx|Select|Get|NamedExec|MustExec", "") + r"|\b(?:jdbcTemplate|template|jdbc|namedParameterJdbcTemplate)\.(?:query\w*|update|execute)\(", first_arg=True),
-        _s("cmd", r"\.exec\(|\bnew\s+ProcessBuilder\(|\.command\("),
+        _s("cmd", r"\.exec\(|\bnew\s+ProcessBuilder\(|\b\w*(?:[Pp]rocess|[Bb]uilder|pb)\w*\.command\("),
         _s("path", r"\bnew\s+(?:java\.io\.)?(?:File|FileInputStream|FileOutputStream|FileReader|FileWriter|RandomAccessFile|PrintWriter)\(|\b(?:Paths\.get|Path\.of)\(|\bFiles\.(?:readAllBytes|readAllLines|readString|newInputStream|newOutputStream|newBufferedReader|newBufferedWriter|write|writeString|delete|deleteIfExists|copy|move|lines|exists|createFile)\(",
            unless=re.compile(r"(?:Paths\.get|Path\.of)\((?:[^()]|\([^()]*\))*\)\s*\.\s*(?:normalize|toRealPath)\(|\.getCanonical(?:Path|File)\(")),
         _s("xss", r"\.getWriter\(\)\.(?:print|println|write|format|printf|append)\(|(?<!System\.)\b(?:out|writer|pw|printWriter)\.(?:print|println|write|format|printf|append)\("),
         _s("redirect", r"\.sendRedirect\(|\.setHeader\(\s*\"Location\"|\.addHeader\(\s*\"Location\"", first_arg=True),
-        _s("ssrf", r"\bnew\s+(?:java\.net\.)?URL\(|\bURI\.create\(|\bnew\s+Http(?:Get|Post|Put|Delete)\(|\brestTemplate\.\w+\(|\bWebClient\.create\(", first_arg=True),
+        _s("ssrf", r"\bnew\s+(?:java\.net\.)?URL\(|\bnew\s+Http(?:Get|Post|Put|Delete)\(|\brestTemplate\.\w+\(|\bWebClient\.create\(", first_arg=True),
         _s("code", r"\.eval\(|\bnew\s+(?:SpelExpressionParser|GroovyShell)\(|\.parseExpression\("),
         _s("deser", r"\bnew\s+(?:java\.io\.)?ObjectInputStream\(|\bnew\s+(?:java\.beans\.)?XMLDecoder\(|\.fromXML\(|\bnew\s+Yaml\(\s*\)\.load\("),
         _s("xpath", r"\b\w*(?:xp|xpath|XPath|xPath)\w*\.(?:evaluate|compile)\(", first_arg=True),
@@ -374,6 +375,7 @@ FUNC_START = {
 # An `if` that checks a value and leaves early (return, abort, raise) validates it.
 GUARD_IF = {
     "py": re.compile(r"^\s*(?:if|elif)\s+(?P<cond>.+):\s*(?P<body>.*)$"),
+    "rb": re.compile(r"^\s*(?:if|elsif)\s+(?P<cond>(?:(?!\bthen\b).)+?)\s*(?P<body>)$"),
 }
 GUARD_IF_BRACE = re.compile(r"^\s*(?:\}\s*else\s+)?if\s*\((?P<cond>.+)\)\s*\{?\s*(?P<body>.*)$")
 VALIDATES = re.compile(
@@ -382,6 +384,7 @@ VALIDATES = re.compile(
     r"|[\"'][^\"'\s]{1,3}[\"']\s+in\s+[\w.]+|\b(?:is_?valid\w*|isValid\w*|is_?safe\w*|isSafe\w*|is_?allowed\w*|isAllowed\w*|validate\w*)\(|\b(?:ALLOWED|ALLOWLIST|WHITELIST)\w*|\ballow(?:ed)?_?(?:list|hosts|values|names)\b"
     r"|\burl_has_allowed_host_and_scheme\(|\bis_?(?:[Ss]ite|[Ll]ocal|[Ii]nternal|[Rr]elative|[Ss]ame)\w*\("
     r"|\b_?\w*(?:allow|safe|trusted|valid)\w*_?redirect\w*\(|\b_?\w*redirect\w*_?(?:allowed|safe|trusted|valid)\w*\("
+    r"|\.(?:host|hostname|netloc|Host|getHost\(\))\s*(?:===?|!==?|\.equals\()"
 )
 # An allow-list check: inside `if is_safe(x):` (or `x in ALLOWED`), x is safe.
 POS_VALIDATES = re.compile(
@@ -389,6 +392,7 @@ POS_VALIDATES = re.compile(
     r"|\bis_?(?:[Ss]ite|[Ll]ocal|[Ii]nternal|[Rr]elative|[Ss]ame)\w*\(|(?<!not)\s+in\s+[A-Z][A-Z_]{2,}\b|(?<!not)\s+in\s*[\[\(\{]"
     r"|\bin_array\(|\b(?:ALLOWED|ALLOWLIST|WHITELIST)\w*\.(?:includes|contains|has|containsKey)\(|\][\s)]*\.includes\("
     r"|\b_?\w*(?:allow|safe|trusted|valid)\w*_?redirect\w*\(|\b_?\w*redirect\w*_?(?:allowed|safe|trusted|valid)\w*\("
+    r"|\.(?:host|hostname|netloc|Host)\s*===?|(?<!not)\s+in\s+(?:self\.)?[a-z_]\w*\s*$"
 )
 NEGATED = re.compile(r"\bnot\b|!(?!=)|[=!]=+\s*(?:false|False|None|nil|null)\b")
 LEAVES = re.compile(r"^\s*(?:return\b|raise\b|throw\b|abort\(|continue\b|break\b|exit\b|die\b|http\.Error\(|halt\b|redirect_to\b|head\s+:)")
@@ -408,7 +412,7 @@ STRINGY = re.compile(
 LOOKUP = re.compile(
     r"\b(?:\w+_by_\w+|get_by_\w+|findBy\w+|findById|findOne|findByPk|find_one|get_object_or_404|get_or_404|first_or_404|get_list_or_404|getById|getOne"
     r"|[A-Z]\w*(?:DAO|Dao|Repository|Repo)\.\w+|objects\.(?:get|filter|get_or_create|select_related|prefetch_related)|query\.(?:get|filter_by|filter)"
-    r"|find(?:Unique|First|Many|All)\w*|(?:Get|Find|Load|Fetch|Lookup)By\w+|[A-Z]\w*\.find(?:_by)?!?|[A-Z]\w*(?:::[A-Z]\w*)+\.(?:create|retrieve))\s*\("
+    r"|find(?:Unique|First|Many|All)\w*|(?:Get|Find|Load|Fetch|Lookup)By\w+|[A-Z]\w*\.find(?:_by|_or_\w+)?!?|[A-Z]\w*(?:::[A-Z]\w*)+\.(?:create|retrieve))\s*\("
     r"|\.get\(\s*(?:pk|id)\s*="
     # a pick from a fixed table or allow-list: the result is one of the table's own values
     r"|(?<![\w.$])[A-Z][A-Z0-9_]{2,}(?:\.(?:fetch|get|detect|find)\b|\[)|::[A-Z][A-Z0-9_]{2,}\.(?:detect|find|fetch)\b"
@@ -417,6 +421,7 @@ FIXED_TARGET = re.compile(r"[\w}\]][/?#=&]|^[\"'`]?[/?#=&]\w")
 KEYED_LHS = re.compile(r"^\s*(?P<base>\$?[\w$]+)\[\s*(?P<q>[\"'])(?P<key>[^\"']+)(?P=q)\s*\]\s*$")
 KEYED_READ = re.compile(r"(?<![\w$.])(?P<base>\$?[\w$]+)\[\s*(?P<q>[\"'])(?P<key>[^\"']+)(?P=q)\s*\]")
 
+NOT_HTML_SET = re.compile(r"""(?i)\.(?:mimetype|content_type|media_type)\s*=\s*["'](?![^"']*html)|["']Content-(?:Type|Disposition)["']\s*\]?\s*[,=]\s*(?!["'][^"']*html)""")
 TERNARY_OK = {
     "py": re.compile(r"^\s*(?P<val>[\w.]+)\s+if\s+(?P<cond>.+?)\s+else\s+(?P<other>.+)$"),
     "js": re.compile(r"^\s*\(?(?P<cond>[^?]+?)\)?\s*\?\s*(?P<val>[\w$.]+)\s*:\s*(?P<other>.+)$"),
@@ -426,7 +431,7 @@ TERNARY_OK = {
 }
 IN_TABLE = re.compile(r"(?P<e>[\w.]+(?:\([^()]*\)|\[[^\[\]]*\])*)\s+in\s+(?:[A-Z][A-Z0-9_]{2,}\b|[\[\(\{])")
 # A redirect to a URL the app builds itself (a route name, a login page) whatever its arguments.
-URL_BUILDER = re.compile(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:[\w.]*\.)?(?:\w*reverse\w*|url_for|urlFor|(?:get|build|make)_?\w*?_?(?:url|Url|URL))\s*\(")
+URL_BUILDER = re.compile(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:[\w.]*\.)?(?:\w*reverse\w*|url_for|urlFor|\w+(?:_url|Url|URL))\s*\(")
 SAFE_NAMED = re.compile(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:[\w.]*\.)?(?:safe|sanitized|validated|allowed|trusted|checked)_\w+\s*(?:\(.*\))?\s*\)?\s*$")
 ELSE_RE = re.compile(r"^\s*(?:else\b|elif\b|elsif\b|\}\s*else\b|case\b|default\s*:|except\b|catch\b|\}\s*catch\b|when\b|rescue\b)")
 
@@ -648,12 +653,14 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                             st.tainted[name] = (nos[0], ind + 4)
             if lang == "java":
                 for m in JAVA_PARAM.finditer(text):
-                    st.tainted[m.group(1)] = (nos[0], 0)
+                    if not JAVA_TYPED_SAFE.match(m.group("type")):
+                        st.tainted[m.group("name")] = (nos[0], 0)
         elif lang == "py" and in_route and ind <= route_indent and not stripped.startswith(("@", ")")):
             in_route = False
         if lang == "java" and not fm and st.tainted is not None:
             for m in JAVA_PARAM.finditer(text):
-                st.tainted.setdefault(m.group(1), (nos[0], 0))
+                if not JAVA_TYPED_SAFE.match(m.group("type")):
+                    st.tainted.setdefault(m.group("name"), (nos[0], 0))
 
         while st.scoped and ind <= st.scoped[-1][0]:
             for n, t in st.scoped.pop()[1].items():
@@ -803,18 +810,20 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
             if sink.kind == "xss" and re.search(r"\b(?:content_type|mimetype|media_type)\s*=\s*(?![^,)]*html)", seg):
                 continue  # not served as HTML
             if sink.kind == "xss" and st.not_html and not re.search(r"template\.", m.group(0)):
-                continue  # served as plain text, JSON or a download, not as a page
+                continue
+            if sink.kind == "xss" and any(NOT_HTML_SET.search(nx) for _, nx in logical[idx + 1:idx + 4]):
+                continue  # the response is marked as plain text or a download just after  # served as plain text, JSON or a download, not as a page
             if sink.body:
                 if json_api:
                     continue  # REST frameworks serialize the body as JSON
                 body = _first_arg(seg)
                 if not (STRINGY.search(body) or source.search(body) or any(n in st.text for n in re.findall(r"[\w$]+", body))):
                     continue  # an object, bytes or a status: sent as JSON or a file, not an HTML page
-            if sink.kind == "redirect" and lang == "rb" and re.match(r"\s*(?:redirect_to\b)?\s*\(?\s*\w+_(?:path|url)\b", arg):
+            if sink.kind == "redirect" and lang == "rb" and re.match(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:[A-Z]\w*\.)?\w+_(?:path|url)\b", arg):
                 continue  # a named route of the app itself
             if sink.kind == "redirect" and lang == "rb" and re.match(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:\{|[\w.]+\.merge\(|\w+:\s)", arg) and "host:" not in arg:
                 continue  # route options (controller, action, params): the app builds its own URL
-            if sink.kind == "redirect" and lang in ("py", "rb") and re.fullmatch(r"\s*(?:redirect_to\b)?\s*\(?\s*request\.(?:path|path_info|fullpath|original_fullpath|get_full_path\(\))\s*\)?\s*", arg):
+            if sink.kind == "redirect" and lang in ("py", "rb") and re.fullmatch(r"\s*(?:redirect_to\b)?\s*\(?\s*(?:[\w.]+\s*\+\s*)*request\.(?:path|path_info|full_path|fullpath|original_fullpath|script_root|get_full_path\(\))(?:\s*\+\s*request\.(?:path|full_path|path_info))?\s*\)?\s*,?\s*", arg):
                 continue  # back to the page that was asked for, on this site
             if sink.kind == "redirect" and SAFE_NAMED.match(arg):
                 hits.append(FlowHit("clear:redirect", nos[0], nos[0], ""))
@@ -824,6 +833,8 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
                 if bm and not arg[_balanced(arg, bm.end() - 1):].strip(" )\t"):
                     hits.append(FlowHit("clear:redirect", nos[0], nos[0], ""))
                     continue  # a URL the app builds from its own routes; request data only fills its parameters
+            if sink.kind == "redirect" and lang == "js" and re.fullmatch(r"\s*(?:window\.)?location\.href\.split\(\s*[\"'][#?][\"']\s*\)\[0\](?:\s*\+\s*[\"'`][^\"'`]*[\"'`])?\s*,?\s*", arg):
+                continue  # the page's own address with a new hash or query
             if sink.kind == "redirect" and st.same_origin and re.fullmatch(r"\s*([\w$]+)(?:\.(?:href|pathname)|\.toString\(\))?\s*", arg) and arg.strip().split(".")[0] in st.same_origin:
                 continue  # the page's own address with a changed query
             origin = tainted_in(arg)

@@ -75,6 +75,8 @@ class Rule:
     # For YAML files only: the whole file must match this, when the whole file is known.
     # Keeps container settings from firing on app config that reuses a key like `privileged`.
     yaml_file_has: re.Pattern[str] | None = None
+    # Skip the line when a nearby line (12 before, 2 after) matches: an opt-in setting guarding it, or a restore.
+    near_unless: re.Pattern[str] | None = None
     bad: tuple[tuple[str, str], ...] = ()  # (filename, line) that must match
     good: tuple[tuple[str, str], ...] = ()  # (filename, line) that must not match
 
@@ -457,6 +459,7 @@ RULES: list[Rule] = [
         "Keep verification on. For a private CA, point the client at its certificate (`verify=\"/path/ca.pem\"`, `NODE_EXTRA_CA_CERTS`).",
         unless=_re(r"\?\s*[{(\w]|\bif\b.*\belse\b|\.get\([^)]*CERT_NONE|^\s*(?:from|import)\s|description\s*[=:]|help\s*=|[\"']CERT_NONE[\"']\s*:|\bif\s*\(?\s*!?[\w.]*insecure"),
         exclude_files=("*.example", "*.sample", "*.md", "*.rst"),
+        near_unless=_re(r"(?i)\bif\b[^\n]*\b[\w.]*(?:skip_?verify|insecure|no_?verify|verify_?(?:ssl|tls|certs?)|tls_?verify|ignore_?(?:ssl|tls|cert)\w*|allow_?self_?signed)\b"),
         bad=(("a.py", "requests.get(url, verify=False)"), ("a.go", "tls.Config{InsecureSkipVerify: true}"), ("a.js", "new https.Agent({ rejectUnauthorized: false })"), ("x.sh", "curl -k https://example.com/install.sh")),
         good=(("a.py", "requests.get(url, verify=CA_BUNDLE)"),),
     ),
@@ -616,6 +619,7 @@ RULES: list[Rule] = [
         "Any local user or compromised service can change these files, for example to replace a script that later runs as root.",
         "Grant only what's needed (`0644` for files, `0755` for directories and scripts).",
         unless=_re(r"~\s*(?:stat\.)?S_IW"),
+        near_unless=_re(r"\bumask\(\s*[A-Za-z_]\w*\s*\)"),  # `old = os.umask(0); os.umask(old)` only reads the umask
         bad=(("x.sh", "chmod -R 777 /app"), ("a.py", "os.chmod(path, 0o777)")),
         good=(("x.sh", "chmod 755 /app/run.sh"),),
     ),
@@ -835,6 +839,8 @@ def _scan_hunk(fp: FilePatch, hunk: Hunk, rules: list[Rule], counts: dict[str, i
             if counts.get(rule.id, 0) >= MAX_HITS_PER_RULE_PER_FILE:
                 continue
             if not rule.matches(text):
+                continue
+            if rule.near_unless and rule.near_unless.search("\n".join(texts[max(0, i - 12):i] + texts[i + 1:i + 3])):
                 continue
             if rule.yaml_blocks:
                 key = yaml_block_key(texts, i)

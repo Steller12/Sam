@@ -194,3 +194,20 @@ def test_privileged_only_in_container_files():
     assert not [h for h in scan(whole_file_patch("config/reactions.yml", app)) if h.rule.id == "container-privileged"]
     compose = "services:\n  web:\n    image: app\n    privileged: true\n"
     assert [h for h in scan(whole_file_patch("docker-compose.yml", compose)) if h.rule.id == "container-privileged"]
+
+
+def test_opt_in_tls_settings_and_umask_reads_are_not_reported():
+    gated = [
+        "func (c *Forge) client() *http.Client {",
+        "\thttpClient := &http.Client{}",
+        "\tif c.skipVerify {",
+        "\t\thttpClient.Transport = &http.Transport{",
+        "\t\t\tTLSClientConfig: &tls.Config{InsecureSkipVerify: true},",
+        "\t\t}",
+        "\t}",
+    ]
+    assert "tls-verify-off" not in _ids("forge.go", gated)
+    assert "tls-verify-off" in _ids("forge.go", [ln for ln in gated if "if c.skip" not in ln])
+    read = ["umask = os.umask(0)", "os.umask(umask)", "mode = 0o666 & ~umask"]
+    assert "world-writable" not in _ids("cfg.py", read)
+    assert "world-writable" in _ids("cfg.py", ["os.umask(0)", "write_files()"])

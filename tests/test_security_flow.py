@@ -424,3 +424,61 @@ def test_angular_bypass_is_not_a_sanitizer_and_built_urls_clear_the_line_rule():
         "    return redirect(url_for('.authorize', next=request.args.get('next', None)))\n"
     )
     assert not [r for r, _ in _found("auth.py", py) if "redirect" in r]
+
+
+def test_round9_unseen_project_false_alarms():
+    from sam_reviewer.security.flow import analyze
+
+    def kinds(path, src):
+        return [h.kind for h in analyze(path, list(enumerate(src.splitlines(), 1))) if not h.kind.startswith("clear:")]
+
+    # membership in a list the code built, and werkzeug's safe_join
+    py = (
+        "@bp.route('/p/<plugin>')\n"
+        "def plugin(plugin):\n"
+        "    names = [n for n in os.listdir(base)]\n"
+        "    if plugin in names:\n"
+        "        return open(os.path.join(base, plugin, 'config.html')).read()\n"
+        "    abort(404)\n"
+    )
+    assert kinds("a.py", py) == []
+    assert kinds("a.py", py.replace("    if plugin in names:\n", "    if plugin:\n")) == ["path"]
+    sj = "@bp.route('/t/<path:path>')\ndef t(path):\n    p = safe_join(root, 'static', path)\n    return send_file(p)\n"
+    assert kinds("a.py", sj) == []
+    # the response is marked as plain text right after it is built
+    txt = (
+        "@bp.route('/h')\n"
+        "def h():\n"
+        "    resp = request.headers.get('X-Name')\n"
+        "    r = make_response(resp)\n"
+        "    r.mimetype = 'text/plain'\n"
+        "    return r\n"
+    )
+    assert "xss" not in kinds("a.py", txt)
+    # a host check, a URL builder named *Url, the page's own address without its hash
+    rb = (
+        "def login\n"
+        "  ru = URI.parse(params[:referer])\n"
+        "  if ru.host == Rails.application.domain\n"
+        "    return redirect_to ru.to_s\n"
+        "  end\n"
+        "end\n"
+    )
+    assert kinds("c.rb", rb) == []
+    assert kinds("c.rb", rb.replace("ru.host == Rails.application.domain", "ru")) == ["redirect"]
+    js = "function go() {\n  window.location.replace(loginRedirectUrl(location.pathname, location.search));\n}\n"
+    assert kinds("a.tsx", js) == []
+    js2 = "function go() {\n  window.location.replace(window.location.href.split('#')[0] + '#preview');\n}\n"
+    assert kinds("a.js", js2) == []
+    # a fixed prefix before the request's own path stays on the site
+    py2 = "def f():\n    return redirect(application_root + request.script_root + request.full_path)\n"
+    assert kinds("a.py", py2) == []
+    # Java: numbers cannot carry a payload; a logger's command() is not a process; parsing a URI is not a request
+    java = (
+        "public Response send(Command entity, @QueryParam(\"groupId\") long groupId) {\n"
+        "    actionLogger.command(request, groupId, entity.getType());\n"
+        "    URI target = URI.create(redirectUri);\n"
+        "}\n"
+    )
+    assert kinds("R.java", java) == []
+    assert kinds("R.java", "void f(@QueryParam(\"c\") String c) {\n    new ProcessBuilder(c).start();\n}\n") == ["cmd"]
