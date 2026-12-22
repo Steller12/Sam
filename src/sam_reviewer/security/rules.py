@@ -265,7 +265,8 @@ RULES: list[Rule] = [
         "Passing a request object as a MongoDB filter lets an attacker send operators like `{\"$ne\": null}` to log in without a password or dump a collection.",
         "Build the filter from specific, type-checked fields: `{ email: String(req.body.email) }`.",
         bad=(("a.js", "User.findOne(req.body)"), ("a.py", "db.users.find_one(request.json)"), ("a.js", "db.c.find({ $where: 'this.a == ' + x })")),
-        good=(("a.js", "User.findOne({ email: String(req.body.email) })"),),
+        good=(("a.js", "User.findOne({ email: String(req.body.email) })"), ("a.ts", "await service.deleteMany(req.body);")),
+        unless=_re(r"\b\w*[Ss]ervice\.\w+\(\s*req"),
     ),
     Rule(
         "ldap-injection", "LDAP filter built from a variable", "major", "medium", "CWE-90", "A05:2025 Injection", CODE,

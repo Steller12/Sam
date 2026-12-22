@@ -76,7 +76,7 @@ SANITIZER = re.compile(
     r"|htmlspecialchars|htmlentities|strip_tags|sanitize\w*|bleach\.clean|clean_html|DOMPurify\.sanitize|xss\.\w+"
     r"|jsonify|json\.dumps|JSON\.stringify|\w*dump_response|model_dump\w*|jsonable_encoder|to_json\w*|re\.escape|regexp\.QuoteMeta|Pattern\.quote|ESAPI\.\w+(?:\(\))?\.\w+|Encode\.\w+"
     r"|(?:hashlib|bcrypt|crypto)\.\w+|base64\.\w*encode\w*|Base64\.\w*[Ee]ncode\w*|filter_var|\w*safe_url\w*|url_has_allowed_host_and_scheme"
-    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|format_html|conditional_escape|(?:urllib\.parse\.)?(?:quote|quote_plus|urlencode)|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*|signing\.loads|[\w.]*\.unsign\w*|verify\w*?_?[Jj][Ww][Tt]|jwt\.verify|\w*[Vv]erify(?:Token|Signature|Signed)\w*|(?:clean|sanitizers?)\.\w+)\s*\("
+    r"|(?:[\w.]*\.)?render(?:_to_string|_template(?!_string)|_html|_block)?|url_for|urlFor|reverse|reverse_lazy|format_html|conditional_escape|(?:urllib\.parse\.)?(?:quote|quote_plus|urlencode)|\w*[Vv]alidate\w*(?:Url|URL|Uri|Redirect|Path)\w*|signing\.loads|[\w.]*\.unsign\w*|verify\w*?_?[Jj][Ww][Tt]|jwt\.verify|\w*[Vv]erify(?:Token|Signature|Signed)\w*|(?<!\.)(?:clean|sanitizers?)\.(?!bypass)\w+)\s*\("
 )
 
 # ------------------------------------------------------------------ sinks
@@ -817,10 +817,12 @@ def analyze(path: str, lines: list[tuple[int, str]]) -> list[FlowHit]:
             if sink.kind == "redirect" and lang in ("py", "rb") and re.fullmatch(r"\s*(?:redirect_to\b)?\s*\(?\s*request\.(?:path|path_info|fullpath|original_fullpath|get_full_path\(\))\s*\)?\s*", arg):
                 continue  # back to the page that was asked for, on this site
             if sink.kind == "redirect" and SAFE_NAMED.match(arg):
+                hits.append(FlowHit("clear:redirect", nos[0], nos[0], ""))
                 continue  # the code names the value as checked
             if sink.kind == "redirect":
                 bm = URL_BUILDER.match(arg)
                 if bm and not arg[_balanced(arg, bm.end() - 1):].strip(" )\t"):
+                    hits.append(FlowHit("clear:redirect", nos[0], nos[0], ""))
                     continue  # a URL the app builds from its own routes; request data only fills its parameters
             if sink.kind == "redirect" and st.same_origin and re.fullmatch(r"\s*([\w$]+)(?:\.(?:href|pathname)|\.toString\(\))?\s*", arg) and arg.strip().split(".")[0] in st.same_origin:
                 continue  # the page's own address with a changed query

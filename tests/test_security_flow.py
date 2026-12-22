@@ -413,3 +413,14 @@ def test_round8_checked_and_built_redirects():
     )
     assert kinds("h.go", go) == []
     assert kinds("h.go", go.replace("clean.UID(c.Param(\"uid\"))", "c.Param(\"uid\")")) == ["path"]
+
+
+def test_angular_bypass_is_not_a_sanitizer_and_built_urls_clear_the_line_rule():
+    ts = "this.x = this.sanitizer.bypassSecurityTrustHtml(`<b>${user.email}</b>`)\n"
+    assert "xss-dom-sink" in {r for r, _ in _found("a.component.ts", ts)}
+    py = (
+        "@bp.route('/login')\n"
+        "def login():\n"
+        "    return redirect(url_for('.authorize', next=request.args.get('next', None)))\n"
+    )
+    assert not [r for r, _ in _found("auth.py", py) if "redirect" in r]
