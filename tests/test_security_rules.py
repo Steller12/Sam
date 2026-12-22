@@ -152,3 +152,35 @@ def test_timing_compare_skips_constants_flags_and_digests():
     assert "timing-unsafe-compare" in _ids("a.py", ["if client_secret != provider_app.client_secret:"])
     assert "timing-unsafe-compare" not in _ids("a.py", ["if props[key].tokenization != tokenizer:"])
     assert "timing-unsafe-compare" not in _ids("a.py", ["    OAuthAccessToken.token_hash == token_hash,"])
+
+
+def test_sql_with_escaped_quotes_and_format_templates():
+    # Seen in the OWASP Benchmark and in real advisories (SciTokens, eKuiper).
+    assert "sql-string-build" in _ids("a.py", ["sql = f'SELECT username from USERS where password = \\'{bar}\\''"])
+    assert "sql-string-build" in _ids("a.py", ['curs.execute("DELETE FROM keycache WHERE issuer = \'{}\'".format(issuer))'])
+    assert "sql-string-build" in _ids("a.py", ['stmt = "INSERT OR REPLACE INTO keycache VALUES(\'{issuer}\', \'{exp}\')"'])
+    assert "sql-string-build" in _ids("a.go", ['query := fmt.Sprintf("SELECT key FROM %s Order by key DESC", table)'])
+    assert "sql-string-build" not in _ids("a.py", ['msg = "Update the docs: \'{}\'".format(x)'])
+
+
+def test_ldap_and_xpath_need_their_own_syntax():
+    assert "ldap-injection" in _ids("a.py", ["filter = f'(&(objectclass=person)(|(uid={bar})(street=x)))'"])
+    assert "ldap-injection" not in _ids("a.py", ['return f"Team(id={self.id}, name={self.name})"'])
+    assert "xpath-injection" in _ids("a.py", ["query = f'/Employees/Employee[@emplid=\\'{bar}\\']'"])
+    assert "xpath-injection" not in _ids("a.py", ['label = f"[{level}] {msg}"'])
+
+
+def test_string_prefix_folder_checks_and_go_zip_slip():
+    assert "path-prefix-check" in _ids("a.py", ["if not os.path.abspath(p).startswith(self.root):"])
+    assert "path-prefix-check" not in _ids("a.py", ["if not os.path.abspath(p).startswith(self.root + os.sep):"])
+    assert "archive-extract" in _ids("a.go", ["path := filepath.Join(dst, f.Name)"])
+    assert "archive-extract" not in _ids("a.go", ["path := filepath.Join(dst, f.Name())"])
+    assert "xxe" in _ids("a.py", ["parser.setFeature(xml.sax.handler.feature_external_ges, True)"])
+
+
+def test_sql_concat_with_quoted_literals_and_java_cookies():
+    line = "String sql = \"SELECT * from USERS where USERNAME='foo' and PASSWORD='\" + bar + \"'\";"
+    assert "sql-string-concat" in _ids("a.java", [line])
+    assert "sql-string-concat" not in _ids("a.java", ["String sql = \"SELECT * from USERS where USERNAME=? and PASSWORD=?\";"])
+    assert "cookie-flags-off" in _ids("a.java", ["cookie.setSecure(false);"])
+    assert "cookie-flags-off" not in _ids("a.py", ["self.allow_insecure = False"])

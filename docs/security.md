@@ -4,7 +4,7 @@ Sam reviews every change the way an attacker would read it. This page explains w
 
 ## Three layers
 
-1. **Pattern rules (free, instant).** About 60 rules run on the lines a change adds, before the model is called. Each rule knows its CWE, its OWASP 2025 category, what an attacker can do with it and how to fix it. `sam rules` lists them.
+1. **Pattern rules (free, instant).** About 65 rules run on the lines a change adds, before the model is called. Each rule knows its CWE, its OWASP 2025 category, what an attacker can do with it and how to fix it. `sam rules` lists them.
 2. **Dependency checks (free).** New dependencies are checked for look-alike names, install scripts, git or URL sources, extra package indexes and, for exact versions, published advisories.
 3. **The model, with an attacker's checklist.** The review prompt walks the model through sources and sinks, access control, crypto, failure handling, business logic, supply chain, CI and LLM features. Rule hits that need judgment are handed to it as leads to confirm or drop.
 
@@ -84,8 +84,8 @@ Measured on December 20, 2026 on five large open-source codebases that mix backe
 | Apache Airflow (16,000 files) | Data pipeline orchestrator | 405 → 141 | 104 → 6 | 1 lead in 199 commits |
 | dbt-core (7,000 files) | Data transformation, Python and Rust | 79 → 61 | 54 → 13 | 5 leads in 3 of 200 commits |
 | Saleor (4,700 files) | E-commerce GraphQL backend | 44 → 14 | 9 → 0 | 1 lead in 200 commits |
-| Dify (19,600 files) | LLM app platform (Python, TypeScript, Go) | 381 → 187 | 82 → 12 | 3 leads in 2 of 200 commits |
-| Open WebUI (5,600 files) | AI chat app (Python, Svelte) | 130 → 88 | 38 → 4 | 6 findings in 2 of 54 commits |
+| Dify (19,600 files) | LLM app platform (Python, TypeScript, Go) | 381 → 189 | 82 → 12 | 3 leads in 2 of 200 commits |
+| Open WebUI (5,600 files) | AI chat app (Python, Svelte) | 130 → 89 | 38 → 4 | 6 findings in 2 of 54 commits |
 
 The arrows show the first run and the run after tuning. The first run was noisy: sample database URLs in tests and docs, the words "select" and "update" in log messages read as SQL, table names in migrations, ORM `token == ...` filters, translated UI strings read as passwords, private-key headers in parsers and placeholders, `${{ inputs.* }}` treated like attacker input, `psycopg` and `httpx2` taken for typos, and custom YAML loaders that are already safe. Those patterns are now skipped, each with a test.
 
@@ -103,13 +103,41 @@ In normal pull requests the scan is quiet: across about 850 recent commits, 9 ha
 | flask | Well-kept library | 4 leads for the model, 0 high-confidence findings |
 | fastapi | Well-kept framework | 34 (mostly unpinned third-party actions, real but minor) |
 | DVWA | Deliberately vulnerable PHP app | 69 (SQL injection, command injection, weak hashes, `eval`) |
-| OWASP Juice Shop | Deliberately vulnerable Node app | 88 (SQL and NoSQL injection, XSS sinks, exposed infrastructure) |
-| WebGoat | Deliberately vulnerable Java app | 50 |
-| pygoat | Deliberately vulnerable Django app | 103 (SQL injection, `yaml.load`, `pickle`, `eval`, command injection) |
+| OWASP Juice Shop | Deliberately vulnerable Node app | 90 (SQL and NoSQL injection, XSS sinks, exposed infrastructure) |
+| WebGoat | Deliberately vulnerable Java app | 54 |
+| pygoat | Deliberately vulnerable Django app | 104 (SQL injection, `yaml.load`, `pickle`, `eval`, command injection) |
 | RailsGoat | Deliberately vulnerable Rails app | 25 |
 | NodeGoat | Deliberately vulnerable Node app | 15 (`eval` on request data, NoSQL injection) |
 
 The tuning cost a few hits on the vulnerable apps, mostly made-up demo keys and passwords with no digits (`swordfish`). The model still reviews those lines.
+
+### Code with known vulnerabilities
+
+Measured on December 22, 2026, with the free rules only (no model, so no cost).
+
+**OWASP Benchmark.** Thousands of small test programs, each labelled "really vulnerable" or "looks similar but safe". The score is the catch rate minus the false-alarm rate, so a tool that flags everything scores 0.
+
+| Benchmark | Caught | False alarms | Score |
+| --- | --- | --- | --- |
+| Python, 1,230 cases (before this round) | 15% | 7% | 9% |
+| Python, 1,230 cases (now) | 29% | 22% | 20% |
+| Java, 2,740 cases (now) | 27% | 17% | 16% |
+
+Strong: insecure cookies, SQL built from strings, unsafe deserialization, broken ciphers, XML external entities (65 to 100% caught). Weak: path traversal, cross-site scripting, weak hashes, insecure random and open redirects. In the benchmark the vulnerable and safe versions of those differ only in where a variable came from several lines earlier, which a one-line rule can't see. The LDAP and XPath rules flag the safe twins too, so they count 0 in the score but give the model a lead to check.
+
+**Real security bugs.** 212 published GitHub advisories from 2024 to 2026 (Python, JavaScript, Java, Go, PHP, Ruby) with a single fix commit, sampled across 17 kinds of weakness. Sam scanned each file as it was just before the fix.
+
+| Result | Advisories |
+| --- | --- |
+| Flagged at the vulnerable lines (right kind, within 10 lines) | 20 (9%) |
+| Right kind of problem flagged somewhere in the file | 30 (14%) |
+| Anything flagged in the file | 60 (28%) |
+
+Best on deserialization (33% at the bug), SQL injection (28%) and code injection (20%). Most real advisories are a missing or weak check: an allow-list that can be bypassed, a permission test in the wrong place, a regex that is too slow. Those look like ordinary code line by line, so only the AI review, which reads the change as a whole, has a chance at them. Its catch rate on this set hasn't been measured, because each run spends Anthropic credit.
+
+This round fixed SQL strings with escaped quotes (`f'... = \'{x}\''`) and `"...'{}'".format()`, `fmt.Sprintf` SQL in Go, `setSecure(false)` in Java, and `allow_insecure = False` read as an insecure cookie. It added rules for LDAP filters, XPath queries, folder checks that compare strings instead of paths, Go zip-slip and `xml.sax` external entities. Noise on the large projects above stayed the same.
+
+The dependency check (`dep-known-vulnerability`) wasn't part of this test: it looks versions up in GitHub's advisory database at review time.
 
 ## What it can't do
 
@@ -133,6 +161,8 @@ The tuning cost a few hits on the vulnerable apps, mostly made-up demo keys and 
 | `php-command-exec` | Shell or code execution with request data | critical | high | CWE-78 |
 | `ruby-dynamic-call` | Method or class chosen by request parameters | major | medium | CWE-470 |
 | `nosql-injection` | Query built directly from request data | major | medium | CWE-943 |
+| `ldap-injection` | LDAP filter built from a variable | major | medium | CWE-90 |
+| `xpath-injection` | XPath query built from a variable | major | medium | CWE-643 |
 | `ssti` | Template rendered from a dynamic string | critical | medium | CWE-1336 |
 | `unsafe-deserialization` | Unsafe deserialization | critical | medium | CWE-502 |
 | `yaml-unsafe-load` | YAML loaded with an unsafe loader | major | high | CWE-502 |
@@ -142,6 +172,7 @@ The tuning cost a few hits on the vulnerable apps, mostly made-up demo keys and 
 | `php-echo-request` | Request data echoed into the page | major | high | CWE-79 |
 | `path-from-request` | File path built from request data | major | medium | CWE-22 |
 | `archive-extract` | Archive extracted without checking entry paths | major | medium | CWE-22 |
+| `path-prefix-check` | Folder check that compares strings, not paths | minor | medium | CWE-22 |
 | `ssrf` | Outgoing request to a URL from request data | major | medium | CWE-918 |
 | `open-redirect` | Redirect to a URL from request data | minor | medium | CWE-601 |
 | `mass-assignment` | Model created or updated from the whole request body | major | medium | CWE-915 |

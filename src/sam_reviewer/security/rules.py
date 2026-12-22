@@ -111,7 +111,7 @@ class Hit:
 # SQL statement shapes, in upper or lower case but not sentence case, so that
 # prose such as f"Update the connection: {err}" doesn't look like SQL.
 SQL_SHAPE = (
-    r"(?-i:(?:SELECT|select)\b.*?\b(?:FROM|from)\b|(?:INSERT|insert)\s+(?:INTO|into)\b"
+    r"(?-i:(?:SELECT|select)\b.*?\b(?:FROM|from)\b|(?:INSERT|insert)\s+(?:(?:OR|or)\s+\w+\s+)?(?:INTO|into)\b"
     r"|(?:UPDATE|update)\s+[\w.\"`{}]+\s+(?:SET|set)\b|(?:DELETE|delete)\s+(?:FROM|from)\b|(?:MERGE|merge)\s+(?:INTO|into)\b)"
 )
 # Schema migrations interpolate table and column names they define themselves.
@@ -160,9 +160,12 @@ RULES: list[Rule] = [
         "sql-string-build", "SQL query built from a string", "major", "medium", "CWE-89", "A05:2025 Injection", CODE,
         _re(
             r"(?:\.(?:execute|executemany|executescript|raw|query|queryRaw|\$queryRawUnsafe|\$executeRawUnsafe|executeQuery|executeUpdate|prepareStatement|exec|Exec|Query|QueryRow|QueryContext|ExecContext|where|find_by_sql|createQuery|createNativeQuery)\s*\(\s*"
-            r"(?:f[\"']|`[^`]*\$\{|[\"'][^\"']*[\"']\s*(?:%\s*[\w(]|\+\s*\w|\.format\()|\"[^\"]*#\{|\$\"|fmt\.Sprintf\())"
+            r"(?:f[\"']|`[^`]*\$\{|(?:\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')\s*(?:%\s*[\w(]|\+\s*\w|\.format\()|\"[^\"]*#\{|\$\"|fmt\.Sprintf\())"
             r"|\btext\(\s*f[\"']"
-            r"|f\"\s*" + SQL_SHAPE + r"[^\"]*\{|f'\s*" + SQL_SHAPE + r"[^']*\{"
+            # f-strings and str.format templates whose text is SQL. Escaped quotes (\') stay inside the string.
+            r"|f\"\s*" + SQL_SHAPE + r"(?:[^\"\\]|\\.)*\{|f'\s*" + SQL_SHAPE + r"(?:[^'\\]|\\.)*\{"
+            r"|\"\s*" + SQL_SHAPE + r"[^\"]*'\{\w*\}'"
+            r"|fmt\.Sprintf\(\s*[\"`]\s*" + SQL_SHAPE + r"[^\"`]*%[sv]"
             r"|(?:mysql_query|mysqli_query|pg_query)\s*\([^)]*\$_(?:GET|POST|REQUEST|COOKIE)",
             re.IGNORECASE,
         ),
@@ -188,7 +191,7 @@ RULES: list[Rule] = [
         "sql-string-concat", "SQL text joined with a variable", "major", "medium", "CWE-89", "A05:2025 Injection", CODE,
         _re(
             r"[\"'`]\s*(?i:SELECT\s+(?:DISTINCT\s+)?[\w.*`\"\[\]()]+(?:\s*,\s*[\w.*`\"\[\]()]+)*\s+FROM\s|INSERT\s+INTO\b|UPDATE\s+\w+\s+SET\b|DELETE\s+FROM\b)"
-            r"(?:[^`\n]*\$\{|[^\"']*[\"']+\s*(?:\+|\.)\s*\$?[A-Za-z_(]|[^\"]*#\{|[^\"']*'\$[A-Za-z_]|[^\"]*\$[A-Za-z_]\w*[^\"]*\")"
+            r"(?:[^`\n]*\$\{|[^\n]*[\"']\s*(?:\+|\.)\s*\$?[A-Za-z_(]|[^\"]*#\{|[^\"']*'\$[A-Za-z_]|[^\"]*\$[A-Za-z_]\w*[^\"]*\")"
         ),
         "The query text is assembled from variables. If any of them comes from a user, they can rewrite the query (SQL injection).",
         "Keep the SQL constant and pass values as bound parameters.",
@@ -250,6 +253,44 @@ RULES: list[Rule] = [
         good=(("a.js", "User.findOne({ email: String(req.body.email) })"),),
     ),
     Rule(
+        "ldap-injection", "LDAP filter built from a variable", "major", "medium", "CWE-90", "A05:2025 Injection", CODE,
+        _re(
+            r"(?:f[\"'](?:[^\"'\\]|\\.)*|`[^`]*)\((?:uid|cn|sn|mail|objectclass|samaccountname|userprincipalname|memberof|member|givenname|ou)=(?:\{|\$\{)"
+            r"|[\"'][^\"'\n]*\((?:uid|cn|sn|mail|objectclass|samaccountname|userprincipalname|memberof|member|givenname|ou)=[\"']\s*(?:\+|\.)\s*\$?\w"
+            r"|[\"'][^\"'\n]*\((?:uid|cn|sn|mail|samaccountname|userprincipalname|memberof|member|givenname|ou)=(?:%s|\{\}|\{\w+\}|\$\w)",
+            re.IGNORECASE,
+        ),
+        "Characters like `*`, `(`, `)` and `|` in the value change the filter: `*)(uid=*` lists every account, and a login filter can be bypassed.",
+        "Escape the value first (`ldap3.utils.conv.escape_filter_chars`, `ldap.filter.escape_filter_chars`, Spring `LdapEncoder.filterEncode`, PHP `ldap_escape`).",
+        unless=_re(r"escape_filter_chars|filter_format|filterEncode|ldap_escape|LdapQueryBuilder|escapeLDAPSearchFilter"),
+        bad=(
+            ("a.py", "filter = f'(&(objectclass=person)(uid={username}))'"),
+            ("a.java", "String filter = \"(uid=\" + user + \")\";"),
+            ("a.php", "$filter = \"(uid=$user)\";"),
+        ),
+        good=(
+            ("a.py", "filter = f'(uid={escape_filter_chars(username)})'"),
+            ("a.py", "return f\"Node(id={self.id})\""),
+        ),
+    ),
+    Rule(
+        "xpath-injection", "XPath query built from a variable", "major", "medium", "CWE-643", "A05:2025 Injection", CODE,
+        _re(
+            r"(?:f[\"'](?:[^\"'\\]|\\.)*|`[^`]*)\[@[\w:-]+\s*=\s*\\?[\"']?(?:\{|\$\{)"
+            r"|[\"'][^\"'\n]*\[@[\w:-]+\s*=\s*\\?[\"']?[\"']\s*(?:\+|\.)\s*\$?\w"
+            r"|(?:\.xpath|XPath|selectNodes|selectSingleNode|xpath\.(?:evaluate|compile))\(\s*(?:f[\"']|`[^`]*\$\{|[\"'][^\"'\n]*[\"']\s*(?:\+|%|\.format\())"
+        ),
+        "A quote in the value ends the string, and `' or '1'='1` returns every node: other users' records, or a login check that always passes.",
+        "Pass the value as an XPath variable (`root.xpath('//u[@name=$n]', n=name)` in lxml, `XPathVariableResolver` in Java) instead of building the expression.",
+        unless=_re(r"XPathVariableResolver|setXPathVariableResolver"),
+        bad=(
+            ("a.py", "query = f\"/Employees/Employee[@emplid='{emp_id}']\""),
+            ("a.java", "String expr = \"/users/user[@name='\" + name + \"']\";"),
+            ("a.js", "const nodes = xpath.select(`//user[@name='${name}']`, doc)"),
+        ),
+        good=(("a.py", "root.xpath(\"//user[@name=$n]\", n=name)"), ("a.py", "q = f\"[{x}]\"")),
+    ),
+    Rule(
         "ssti", "Template rendered from a dynamic string", "critical", "medium", "CWE-1336", "A05:2025 Injection", PY + JS + RB + JAVA,
         _re(r"(?<!def )render_template_string\(\s*(?![\"'])|render_template_string\(\s*f[\"']|Template\(\s*(?:f[\"']|request|req\.)|(?:ejs|pug|nunjucks|handlebars|Handlebars)\.(?:render|compile)\(\s*req\.|ERB\.new\(\s*params"),
         "If users control the template text (not just its variables), they can run code on the server: `{{ cycler.__init__.__globals__.os.popen('id').read() }}`.",
@@ -290,7 +331,7 @@ RULES: list[Rule] = [
     ),
     Rule(
         "xxe", "XML parser that resolves external entities", "major", "high", "CWE-611", "A02:2025 Security Misconfiguration", CODE,
-        _re(r"resolve_entities\s*=\s*True|no_network\s*=\s*False|noent\s*:\s*true|XMLConstants\.ACCESS_EXTERNAL_DTD\s*,\s*\"all\"|setExpandEntityReferences\(\s*true|LIBXML_NOENT|DtdProcessing\s*=\s*DtdProcessing\.Parse"),
+        _re(r"resolve_entities\s*=\s*True|feature_external_[gp]es\s*,\s*True|no_network\s*=\s*False|noent\s*:\s*true|XMLConstants\.ACCESS_EXTERNAL_DTD\s*,\s*\"all\"|setExpandEntityReferences\(\s*true|LIBXML_NOENT|DtdProcessing\s*=\s*DtdProcessing\.Parse"),
         "With external entities on, an XML upload can read local files (`file:///etc/passwd`) or make the server call internal URLs.",
         "Turn entity resolution off, or parse with `defusedxml` in Python.",
         bad=(("a.py", "parser = etree.XMLParser(resolve_entities=True)"), ("a.js", "libxmljs.parseXml(xml, { noent: true })"), ("a.php", "$doc->loadXML($xml, LIBXML_NOENT);")),
@@ -336,11 +377,29 @@ RULES: list[Rule] = [
     ),
     Rule(
         "archive-extract", "Archive extracted without checking entry paths", "major", "medium", "CWE-22", "A01:2025 Broken Access Control", PY + JAVA + GO + JS,
-        _re(r"\.extractall\((?![^)]*filter\s*=)|\bZipEntry\b.*getName\(\)|\.extract\(\s*\w+\s*,|unzipper\.Extract|adm-zip.*extractAllTo"),
+        _re(r"\.extractall\((?![^)]*filter\s*=)|\bZipEntry\b.*getName\(\)|\.extract\(\s*\w+\s*,|unzipper\.Extract|adm-zip.*extractAllTo"
+            r"|filepath\.Join\([^)\n]*\b(?:header|hdr|entry|zf|zipFile|tarHeader|f|file)\.Name\b(?!\s*\()"),
         "A crafted archive with `../../` entry names (\"zip slip\") writes files anywhere the process can, such as overwriting code or cron jobs.",
         "In Python 3.12+ pass `filter=\"data\"` to `tarfile.extractall`; otherwise check each member's resolved path stays inside the target folder.",
-        bad=(("a.py", "tar.extractall(dest)"),),
-        good=(("a.py", "tar.extractall(dest, filter=\"data\")"),),
+        unless=_re(r"filepath\.IsLocal|SecureJoin|filepath\.Base\(|filter\s*=\s*[\"'](?:data|tar)"),
+        bad=(("a.py", "tar.extractall(dest)"), ("a.go", "target := filepath.Join(dest, header.Name)")),
+        good=(("a.py", "tar.extractall(dest, filter=\"data\")"), ("a.go", "info, _ := f.Stat(); p := filepath.Join(dir, info.Name())")),
+    ),
+    Rule(
+        "path-prefix-check", "Folder check that compares strings, not paths", "minor", "medium", "CWE-22", "A01:2025 Broken Access Control", PY + JS + JAVA + GO,
+        _re(r"os\.path\.commonprefix\(|(?:realpath|abspath|resolve|normpath|normalize|Abs|Clean)\([^\n]*\)\s*\)?\.(?:startswith|startsWith)\(\s*[\w.]+\s*\)|strings\.HasPrefix\(\s*filepath\.(?:Clean|Abs|Join)\("),
+        "`/srv/data2/secret` starts with `/srv/data`, so a plain string prefix check lets a path escape into a sibling folder. `os.path.commonprefix` compares characters, not path parts.",
+        "Compare path parts: `os.path.commonpath([base, p]) == base`, `Path(p).is_relative_to(base)`, or add the separator (`p.startswith(base + os.sep)`, `filepath.Rel`).",
+        unless=_re(r"os\.sep|path\.sep|PathSeparator|\+\s*[\"']/[\"']|File\.separator"),
+        bad=(
+            ("a.py", "if not os.path.realpath(target).startswith(base_dir):"),
+            ("a.py", "if os.path.commonprefix([root, path]) != root:"),
+            ("a.js", "if (!path.resolve(root, name).startsWith(root)) throw err"),
+        ),
+        good=(
+            ("a.py", "if os.path.commonpath([root, os.path.realpath(p)]) != root:"),
+            ("a.py", "if not os.path.realpath(p).startswith(root + os.sep):"),
+        ),
     ),
     Rule(
         "ssrf", "Outgoing request to a URL from request data", "major", "medium", "CWE-918", "A01:2025 Broken Access Control", CODE,
@@ -478,7 +537,7 @@ RULES: list[Rule] = [
     ),
     Rule(
         "cookie-flags-off", "Session cookie without Secure or HttpOnly", "minor", "medium", "CWE-1004", "A02:2025 Security Misconfiguration", CODE,
-        _re(r"(?i)httpOnly\s*[:=]\s*false|secure\s*[:=]\s*false|SESSION_COOKIE_(?:SECURE|HTTPONLY)\s*=\s*False|CSRF_COOKIE_SECURE\s*=\s*False|httponly\s*=\s*False|SameSite\s*[:=]\s*['\"]?None"),
+        _re(r"(?i)httpOnly\s*[:=]\s*false|\bsecure\s*[:=]\s*false|\.set(?:Secure|HttpOnly)\(\s*false\s*\)|SESSION_COOKIE_(?:SECURE|HTTPONLY)\s*=\s*False|CSRF_COOKIE_SECURE\s*=\s*False|httponly\s*=\s*False|SameSite\s*[:=]\s*['\"]?None"),
         "Without HttpOnly any XSS can read the session cookie; without Secure it is sent over plain HTTP where it can be sniffed.",
         "Set `HttpOnly`, `Secure` and `SameSite=Lax` (or `Strict`) on session cookies.",
         bad=(("a.js", "res.cookie('sid', id, { httpOnly: false })"), ("settings.py", "SESSION_COOKIE_SECURE = False")),
