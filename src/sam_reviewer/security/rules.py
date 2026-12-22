@@ -475,11 +475,11 @@ RULES: list[Rule] = [
     ),
     Rule(
         "weak-cipher", "Broken cipher or mode", "major", "high", "CWE-327", "A04:2025 Cryptographic Failures", CODE,
-        _re(r"\bAES\.MODE_ECB\b|[\"']AES/ECB|aes-\d+-ecb|modes\.ECB\(|\bDES(?:ede)?(?:\.new|Cipher|/|-)|\bRC4\b|\bARC4\b|createCipher\(|\bBlowfish\b|key_size\s*=\s*(?:512|1024)\b|modulusLength\s*:\s*(?:512|1024)\b|NewCipher\(.*des\.|crypto/des|crypto/rc4"),
+        _re(r"\bAES\.MODE_ECB\b|[\"']AES/ECB|aes-\d+-ecb|modes\.ECB\(|\bDES(?:ede)?(?:\.new|Cipher|/|-)|\bRC4(?:\.new\(|\()|\bARC4(?:\.new\(|\()|createCipher\(|\bBlowfish(?:\.new\(|\(|\.MODE_)|algorithms\.(?:Blowfish|ARC4|TripleDES)\(|[\"'](?:bf|blowfish|rc4|arc4|des-ede3?|des)(?:-(?:cbc|ecb|cfb|ofb))?[\"']|getInstance\(\s*[\"'](?:Blowfish|RC4|ARCFOUR)|key_size\s*=\s*(?:512|1024)\b|modulusLength\s*:\s*(?:512|1024)\b|NewCipher\(.*des\.|crypto/des|crypto/rc4"),
         "ECB leaks patterns in the plaintext, DES and RC4 are broken, `createCipher` derives a weak key with no IV, and RSA under 2048 bits can be factored.",
         "Use AES-GCM (or ChaCha20-Poly1305) with a random nonce per message, `createCipheriv`, and RSA 3072+ or elliptic-curve keys.",
-        bad=(("a.py", "cipher = AES.new(key, AES.MODE_ECB)"), ("a.js", "crypto.createCipher('aes192', pw)"), ("a.py", "rsa.generate_private_key(public_exponent=65537, key_size=1024)")),
-        good=(("a.py", "cipher = AES.new(key, AES.MODE_GCM)"),),
+        bad=(("a.py", "cipher = AES.new(key, AES.MODE_ECB)"), ("a.js", "crypto.createCipher('aes192', pw)"), ("a.py", "c = Blowfish.new(key, Blowfish.MODE_CBC, iv)"), ("a.js", "crypto.createCipheriv('rc4', key, '')"), ("A.java", 'Cipher.getInstance("RC4")'), ("a.py", "rsa.generate_private_key(public_exponent=65537, key_size=1024)")),
+        good=(("a.py", "cipher = AES.new(key, AES.MODE_GCM)"), ("a.js", '"title": "Blowfish",'), ("a.py", "# RC4 is broken, so we use AES")),
     ),
     Rule(
         "insecure-random", "Predictable random used for a security value", "major", "medium", "CWE-338", "A04:2025 Cryptographic Failures", CODE,

@@ -141,7 +141,7 @@ SINKS: dict[str, list[Sink]] = {
         _s("path", r"\bnew\s+(?:java\.io\.)?(?:File|FileInputStream|FileOutputStream|FileReader|FileWriter|RandomAccessFile|PrintWriter)\(|\b(?:Paths\.get|Path\.of)\(|\bFiles\.(?:readAllBytes|readAllLines|readString|newInputStream|newOutputStream|newBufferedReader|newBufferedWriter|write|writeString|delete|deleteIfExists|copy|move|lines|exists|createFile)\(",
            unless=re.compile(r"(?:Paths\.get|Path\.of)\((?:[^()]|\([^()]*\))*\)\s*\.\s*(?:normalize|toRealPath)\(|\.getCanonical(?:Path|File)\(")),
         _s("xss", r"\.getWriter\(\)\.(?:print|println|write|format|printf|append)\(|(?<!System\.)\b(?:out|writer|pw|printWriter)\.(?:print|println|write|format|printf|append)\("),
-        _s("redirect", r"\.sendRedirect\(|\.setHeader\(\s*\"Location\"|\.addHeader\(\s*\"Location\"", first_arg=True),
+        _s("redirect", r"\.sendRedirect\(|\.setHeader\(\s*\"Location\"|\.addHeader\(\s*\"Location\"|\.location\(\s*(?:new\s+URI\(|URI\.create\()", first_arg=True),
         _s("ssrf", r"\bnew\s+(?:java\.net\.)?URL\(|\bnew\s+Http(?:Get|Post|Put|Delete)\(|\brestTemplate\.\w+\(|\bWebClient\.create\(", first_arg=True),
         _s("code", r"\.eval\(|\bnew\s+(?:SpelExpressionParser|GroovyShell)\(|\.parseExpression\("),
         _s("deser", r"\bnew\s+(?:java\.io\.)?ObjectInputStream\(|\bnew\s+(?:java\.beans\.)?XMLDecoder\(|\.fromXML\(|\bnew\s+Yaml\(\s*\)\.load\("),
@@ -150,7 +150,7 @@ SINKS: dict[str, list[Sink]] = {
         _s("trust", r"\.(?:setAttribute|putValue)\(", first_arg=True, needs=re.compile(r"getSession\(|HttpSession")),
     ],
     "go": [
-        _s("sql", r"\.(?:Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Queryx|QueryRowx|Select|Get|NamedExec|MustExec|Raw)\(\s*(?:ctx\s*,\s*)?", first_arg=False, needs=re.compile(r"database/sql|sqlx|gorm|pgx")),
+        _s("sql", r"\.(?:Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Queryx|QueryRowx|NamedExec|MustExec|Raw)\(\s*(?:ctx\s*,\s*)?|\.(?:Select|Get)(?:Context)?\(\s*(?:ctx\s*,\s*)?&[\w.]+\s*,\s*", first_arg=False, needs=re.compile(r"database/sql|sqlx|gorm|pgx")),
         _s("cmd", r"\bexec\.Command(?:Context)?\(", first_arg=False),
         _s("path", r"\bos\.(?:Open|OpenFile|ReadFile|WriteFile|Remove|RemoveAll|Create|Mkdir|MkdirAll|Rename|ReadDir)\(|\bioutil\.(?:ReadFile|WriteFile|ReadDir)\(", first_arg=True),
         _s("xss", r"\bfmt\.Fprint(?:f|ln)?\(\s*w\b|\bw\.Write\(|\bio\.WriteString\(\s*w\b|\btemplate\.(?:HTML|JS|URL|HTMLAttr)\("),
@@ -171,7 +171,7 @@ SINKS: dict[str, list[Sink]] = {
     "php": [
         _s("sql", r"\b(?:mysqli_query|mysql_query|pg_query|pg_send_query|sqlite_query|mysqli_multi_query)\(|->(?:query|exec|prepare|multi_query|raw|whereRaw|selectRaw|orderByRaw|havingRaw|statement|unprepared|select|insert|update|delete)\(|\bDB::(?:select|statement|unprepared|raw)\("),
         _s("cmd", r"\b(?:system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)\(|`[^`]*\$"),
-        _s("path", r"\b(?:file_get_contents|fopen|file_put_contents|readfile|unlink|file|copy|rename|opendir|scandir|mkdir|rmdir|move_uploaded_file|fpassthru|parse_ini_file|highlight_file|show_source)\(|\b(?:include|include_once|require|require_once)\b", first_arg=True),
+        _s("path", r"\b(?:file_get_contents|fopen|file_put_contents|readfile|unlink|file|copy|rename|opendir|scandir|mkdir|rmdir|move_uploaded_file|fpassthru|parse_ini_file|highlight_file|show_source)\(|(?<!@)\b(?:include|include_once|require|require_once)\b", first_arg=True),
         _s("xss", r"^\s*(?:echo|print)\b|<\?=|\bprintf\("),
         _s("redirect", r"\bheader\(\s*[\"']Location\s*:", first_arg=True),
         _s("ssrf", r"\bcurl_init\(|\bCURLOPT_URL\s*,", first_arg=False),
@@ -297,6 +297,9 @@ PREFIX_SAFE = re.compile(
     r"!!\s*[\w$.]+(?:\[[^\[\]]*\]|\([^()]*\))*"
     r"|(?<![\w.$])[A-Z][A-Z0-9_]{2,}\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\]"
     r"|(?<![\w$.])[\w.]+\(\s*(?:unsafe|untrusted|insecure|dirty)_\w+\s*\)"
+    # PHP: a cast to a number, and the upload's temporary path, size or error code (set by PHP, not the client)
+    r"|\(\s*(?:int|integer|float|double|bool|boolean)\s*\)\s*\$[\w]+(?:\[[^\[\]]*\])*"
+    r"|\$_FILES\s*\[[^\[\]]*\]\s*\[\s*[\"'](?:tmp_name|size|error)[\"']\s*\]"
 )
 
 
@@ -392,7 +395,7 @@ POS_VALIDATES = re.compile(
     r"|\bis_?(?:[Ss]ite|[Ll]ocal|[Ii]nternal|[Rr]elative|[Ss]ame)\w*\(|(?<!not)\s+in\s+[A-Z][A-Z_]{2,}\b|(?<!not)\s+in\s*[\[\(\{]"
     r"|\bin_array\(|\b(?:ALLOWED|ALLOWLIST|WHITELIST)\w*\.(?:includes|contains|has|containsKey)\(|\][\s)]*\.includes\("
     r"|\b_?\w*(?:allow|safe|trusted|valid)\w*_?redirect\w*\(|\b_?\w*redirect\w*_?(?:allowed|safe|trusted|valid)\w*\("
-    r"|\.(?:host|hostname|netloc|Host)\s*===?|(?<!not)\s+in\s+(?:self\.)?[a-z_]\w*\s*$"
+    r"|\.(?:host|hostname|netloc|Host)\s*===?|(?<!not)(?<![\"'])\s+in\s+(?:self\.)?[a-z_]\w*\s*$"
 )
 NEGATED = re.compile(r"\bnot\b|!(?!=)|[=!]=+\s*(?:false|False|None|nil|null)\b")
 LEAVES = re.compile(r"^\s*(?:return\b|raise\b|throw\b|abort\(|continue\b|break\b|exit\b|die\b|http\.Error\(|halt\b|redirect_to\b|head\s+:)")
@@ -594,13 +597,17 @@ PICKS_PART = re.compile(r"location\.(?:search|hash)|URLSearchParams|\.(?:searchP
 
 def _page_only(expr: str, st: "_State", source: re.Pattern[str], names: re.Pattern[str] | None) -> bool:
     """True when the only request data in `expr` is the page's own whole address (same site)."""
+    whole = False
+    if re.search(r"location\.(?:pathname|href)\b", expr):
+        trimmed = re.sub(r"(?:window\.)?location\.(?:search|hash)\b", "", expr)  # the page's own path, query and hash: its whole address
+        whole, expr = trimmed != expr, trimmed
     if PICKS_PART.search(expr):
         return False
     srcs = [m.group(0) for m in source.finditer(expr)]
     if any(not PAGE_ADDRESS.search(x) for x in srcs):
         return False
     used = set(names.findall(expr)) if names else set()
-    return bool(srcs or used) and used <= st.page_only
+    return bool(srcs or used or whole) and used <= st.page_only
 
 
 def _indent(text: str) -> int:

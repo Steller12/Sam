@@ -482,3 +482,57 @@ def test_round9_unseen_project_false_alarms():
     )
     assert kinds("R.java", java) == []
     assert kinds("R.java", "void f(@QueryParam(\"c\") String c) {\n    new ProcessBuilder(c).start();\n}\n") == ["cmd"]
+
+
+def test_round10_unseen_project_false_alarms():
+    from sam_reviewer.security.flow import analyze
+
+    def kinds(path, src):
+        return [h.kind for h in analyze(path, list(enumerate(src.splitlines(), 1))) if not h.kind.startswith("clear:")]
+
+    go = 'import "github.com/jmoiron/sqlx"\nfunc h(w http.ResponseWriter, r *http.Request) {\n\tf, err := fs.Get(r.URL.Path + ".gz")\n}\n'
+    assert kinds("a.go", go) == []
+    go2 = 'import "github.com/jmoiron/sqlx"\nfunc h(w http.ResponseWriter, r *http.Request) {\n\tdb.Get(&u, "SELECT * FROM u WHERE n = \'" + r.URL.Query().Get("n") + "\'")\n}\n'
+    assert kinds("a.go", go2) == ["sql"]
+    php = "<?php\nmove_uploaded_file($_FILES['f']['tmp_name'], $dir . '/x.csv');\necho '<input value=\"' . (int) $_GET['id'] . '\">';\n"
+    assert kinds("a.php", php) == []
+    assert kinds("a.php", "<?php\necho '<input value=\"' . $_GET['id'] . '\">';\n") == ["xss"]
+    blade = "@include('comments::general', ['formUrl' => BASE_URL . '/c/' . e(request()->query('id'))])\n"
+    assert kinds("show.blade.php", blade) == []
+    ts = (
+        "function link() {\n"
+        "  const returnUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;\n"
+        "  window.location.href = returnUrl;\n"
+        "}\n"
+    )
+    assert kinds("a.ts", ts) == []
+
+
+def test_a_bad_substring_check_with_return_still_counts_as_a_guard():
+    from sam_reviewer.security.flow import analyze
+
+    src = (
+        "def view(request):\n"
+        "    bar = request.args.get('f')\n"
+        "    if '../' in bar:\n"
+        "        return 'no'\n"
+        "    fd = open(f'{BASE}/{bar}', 'rb')\n"
+    )
+    hits = [h.kind for h in analyze("v.py", list(enumerate(src.splitlines(), 1))) if not h.kind.startswith("clear:")]
+    assert hits == []
+
+
+def test_spring_location_header_from_a_param_is_an_open_redirect():
+    from sam_reviewer.security.flow import analyze
+
+    src = (
+        "@RestController\n"
+        "public class R {\n"
+        "  @GetMapping(\"/go\")\n"
+        "  public ResponseEntity<Void> go(@RequestParam String url) {\n"
+        "    return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(url)).build();\n"
+        "  }\n"
+        "}\n"
+    )
+    hits = [h.kind for h in analyze("R.java", list(enumerate(src.splitlines(), 1))) if not h.kind.startswith("clear:")]
+    assert hits == ["redirect"]
