@@ -101,44 +101,75 @@ In normal pull requests the scan is quiet: across about 850 recent commits, 9 ha
 | Repository | Kind | Findings |
 | --- | --- | --- |
 | requests | Well-kept library | 3 (2 places where TLS checks can be turned off on purpose, 1 git dependency) |
-| flask | Well-kept library | 4 leads for the model, 0 high-confidence findings |
+| flask | Well-kept library | 5 leads for the model, 0 high-confidence findings |
 | fastapi | Well-kept framework | 34 (mostly unpinned third-party actions, real but minor) |
-| DVWA | Deliberately vulnerable PHP app | 69 (SQL injection, command injection, weak hashes, `eval`) |
-| OWASP Juice Shop | Deliberately vulnerable Node app | 90 (SQL and NoSQL injection, XSS sinks, exposed infrastructure) |
-| WebGoat | Deliberately vulnerable Java app | 54 |
-| pygoat | Deliberately vulnerable Django app | 104 (SQL injection, `yaml.load`, `pickle`, `eval`, command injection) |
-| RailsGoat | Deliberately vulnerable Rails app | 25 |
+| DVWA | Deliberately vulnerable PHP app | 90 (SQL injection, command injection, file uploads, weak hashes, `eval`) |
+| OWASP Juice Shop | Deliberately vulnerable Node app | 76 (SQL and NoSQL injection, XSS sinks, exposed infrastructure) |
+| WebGoat | Deliberately vulnerable Java app | 66 |
+| pygoat | Deliberately vulnerable Django app | 108 (SQL injection, `yaml.load`, `pickle`, `eval`, command injection) |
+| RailsGoat | Deliberately vulnerable Rails app | 26 |
 | NodeGoat | Deliberately vulnerable Node app | 15 (`eval` on request data, NoSQL injection) |
 
 The tuning cost a few hits on the vulnerable apps, mostly made-up demo keys and passwords with no digits (`swordfish`). The model still reviews those lines.
 
 ### Code with known vulnerabilities
 
-Measured on December 22, 2026, with the free rules only (no model, so no cost).
+Measured on December 22, 2026, with the free checks only (no model, so no cost).
 
 **OWASP Benchmark.** Thousands of small test programs, each labelled "really vulnerable" or "looks similar but safe". The score is the catch rate minus the false-alarm rate, so a tool that flags everything scores 0.
 
 | Benchmark | Caught | False alarms | Score |
 | --- | --- | --- | --- |
-| Python, 1,230 cases (before this round) | 15% | 7% | 9% |
-| Python, 1,230 cases (now) | 29% | 22% | 20% |
-| Java, 2,740 cases (now) | 27% | 17% | 16% |
+| Python, 1,230 cases, first run | 15% | 7% | 9% |
+| Python, line rules only | 29% | 22% | 20% |
+| Python, now (with flow tracking) | 49% | 25% | 37% |
+| Java, 2,740 cases, line rules only | 27% | 17% | 16% |
+| Java, now (with flow tracking) | 58% | 40% | 21% |
 
-Strong: insecure cookies, SQL built from strings, unsafe deserialization, broken ciphers, XML external entities (65 to 100% caught). Weak: path traversal, cross-site scripting, weak hashes, insecure random and open redirects. In the benchmark the vulnerable and safe versions of those differ only in where a variable came from several lines earlier, which a one-line rule can't see. The LDAP and XPath rules flag the safe twins too, so they count 0 in the score but give the model a lead to check.
+Strong: insecure cookies, SQL built from strings, unsafe deserialization, broken ciphers, XML external entities. The Java score is held down on purpose: many of its "safe" cases hide the safety in dead code (a branch whose condition is always false, a value swapped out of a list), and following that would mean running the program in Sam's head. Tuning for those tricks would help the score and nobody's real code, so Sam doesn't.
 
-**Real security bugs.** 212 published GitHub advisories from 2024 to 2026 (Python, JavaScript, Java, Go, PHP, Ruby) with a single fix commit, sampled across 17 kinds of weakness. Sam scanned each file as it was just before the fix.
+**Real security bugs.** Published GitHub advisories from 2024 to 2026 (Python, JavaScript, Java, Go, PHP, Ruby) with a single fix commit. Sam scanned each file as it was just before the fix. The rules were tuned against the first set only. The two held-out sets were never looked at case by case, so their numbers show how Sam does on bugs it wasn't shaped around.
 
-| Result | Advisories |
-| --- | --- |
-| Flagged at the vulnerable lines (right kind, within 10 lines) | 20 (9%) |
-| Right kind of problem flagged somewhere in the file | 30 (14%) |
-| Anything flagged in the file | 60 (28%) |
+| Set | Advisories | Flagged at the bug (right kind, within 10 lines) | Right kind anywhere in the file | Anything flagged in the file |
+| --- | --- | --- | --- | --- |
+| Tuning set, first run | 212 | 20 (9%) | 30 (14%) | 60 (28%) |
+| Tuning set, now | 212 | 23 (11%) | 33 (16%) | 63 (30%) |
+| Held-out 1, first run | 237 | 34 (14%) | 41 (17%) | 80 (34%) |
+| Held-out 1, now | 237 | 37 (16%) | 44 (19%) | 81 (34%) |
+| Held-out 2, first run | 231 | 18 (8%) | 24 (10%) | 72 (31%) |
+| Held-out 2, now | 231 | 18 (8%) | 24 (10%) | 72 (31%) |
 
-Best on deserialization (33% at the bug), SQL injection (28%) and code injection (20%). Most real advisories are a missing or weak check: an allow-list that can be bypassed, a permission test in the wrong place, a regex that is too slow. Those look like ordinary code line by line, so only the AI review, which reads the change as a whole, has a chance at them. Its catch rate on this set hasn't been measured, because each run spends Anthropic credit.
-
-This round fixed SQL strings with escaped quotes (`f'... = \'{x}\''`) and `"...'{}'".format()`, `fmt.Sprintf` SQL in Go, `setSecure(false)` in Java, and `allow_insecure = False` read as an insecure cookie. It added rules for LDAP filters, XPath queries, folder checks that compare strings instead of paths, Go zip-slip and `xml.sax` external entities. Noise on the large projects above stayed the same.
+Held-out 2 was added after flow tracking and stayed flat through every round below. That is expected: those rounds removed false alarms, which doesn't add catches.
 
 The dependency check (`dep-known-vulnerability`) wasn't part of this test: it looks versions up in GitHub's advisory database at review time.
+
+### Rounds on code Sam had never seen
+
+Each round took 10 open-source projects Sam had never been run on, ran `sam scan --all` on the whole repository, and checked every high-confidence ("sure-thing") finding by hand. Sure-thing findings matter most, because Sam posts them without asking the model. Every false one became a fix with a test, and then the whole measurement (benchmarks, all three advisory sets, the vulnerable apps and every earlier project) ran again to check that no catch was lost.
+
+| Round | Projects | Sure-thing findings right at first look (without unpinned actions) | False ones per project |
+| --- | --- | --- | --- |
+| 3 | NetBox, healthchecks, Outline, Gogs, Firefly III, Forem, Bitwarden server, OpenMRS, Mealie, Strapi | about 84% | not counted |
+| 4 | Answer, Koel, Halo, Hoppscotch, Directus, Redash, pretix, PhotoPrism, Chatwoot, Label Studio | about 93% | not counted |
+| 5 | CTFd, wger, Umami, Docmost, File Browser, Woodpecker, Lobsters, wallabag, Monica, Traccar | 4 of 21 | 1.7 |
+| 6 | InvenTree, SearXNG, listmonk, memos, Solidus, Leantime, mall, Documenso, Vikunja, Linkwarden | 9 of 10 | 0.1 |
+| 7 | calibre-web, changedetection.io, Uptime Kuma, Flowise, Miniflux, Navidrome, Huginn, Kimai, grocy, RuoYi | 14 of 22 | 0.8 (6 in one project) |
+| 8 | OctoPrint, I Hate Money, Shiori, Photoview, Actual, FreshRSS, Shaarli, Maybe, eladmin, Kavita | 5 of 10 | 0.5 |
+
+Unpinned third-party actions are left out of that column because they are true but minor and there are many of them (32 in round 7, 41 in round 8). Counting them, rounds 7 and 8 were 85% and 90% right.
+
+The false alarms were narrow and different each round: sample `.env` and compose files, opt-in "skip TLS" settings, a local Postgres `sslmode=disable`, a test key named "CANARY", the French word "des" read as the DES cipher, a websocket option named `InsecureSkipVerify` that has nothing to do with TLS. A new project will keep turning up a few of these. What changed is how many: from almost 2 per project in round 5 to about half of one in rounds 6 to 8.
+
+**When we call it done.** Sam counts as ready when all of these hold, and they did after round 8:
+
+1. The held-out advisory sets, never tuned on, don't get worse.
+2. The deliberately vulnerable apps keep every catch.
+3. The benchmarks don't get worse.
+4. On three rounds in a row of unseen projects, false sure-thing findings average under 1 per project at first look, and each one is fixed with a test before the next round.
+
+Across the 78 real projects measured now (vulnerable apps left out), Sam reports about 60 findings per whole repository, 6 of them sure-thing. In a pull request it only reads changed lines, so most reviews have nothing or one item.
+
+**The ceiling of the free checks.** With no model, Sam flags the exact spot of about 1 in 10 real advisories (8 to 16% depending on the set), and finds something in the same file about a third of the time. The rest are logic bugs that look like ordinary code. Catching those is the AI review's job, and how well it does hasn't been measured yet, because every run spends Anthropic credit.
 
 ## What it can't do
 
