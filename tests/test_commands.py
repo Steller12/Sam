@@ -12,6 +12,8 @@ from sam_reviewer.commands import mentions, parse
         ("@sam pause", "pause", ""),
         ("@sam resume.", "resume", ""),
         ("@sam help", "help", ""),
+        ("@sam missed: no rate limit on /login", "missed", "no rate limit on /login"),
+        ("@sam missed", "missed", ""),
         ("@sam", "help", ""),
         ("@sam config", "config", ""),
         ("@sam ask why is this slow?", "ask", "why is this slow?"),

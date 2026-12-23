@@ -39,11 +39,16 @@ Write these in a pull request comment:
 | `@sam pause` / `@sam resume` | Stop or restart automatic reviews on this pull request |
 | `@sam <question>` | Ask anything about the pull request |
 | `@sam config` | Show the settings Sam is using |
+| `@sam missed <what>` | Report a problem Sam should have flagged |
 | `@sam help` | List the commands |
 
 Reply to any of Sam's inline comments to discuss that comment, for example "@sam is this really a problem if the list is always sorted?". Put `@sam ignore` in a pull request description to skip automatic reviews for that pull request. More in [docs/commands.md](docs/commands.md).
 
 Only repository owners, organization members and collaborators can trigger Sam, so strangers can't spend your API credit.
+
+## Making Sam better with your team's feedback
+
+React 👍 or 👎 on Sam's comments, reply when one is wrong, and write `@sam missed <what>` when Sam overlooked something. `sam feedback --repo OWNER/REPO` then reports which comments helped, which were wrong and which rules they came from, and lists the missed problems as material for new test cases. It only reads GitHub, so it costs nothing. See [docs/feedback.md](docs/feedback.md).
 
 ## Use it locally
 

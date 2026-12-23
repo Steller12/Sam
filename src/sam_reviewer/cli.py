@@ -6,6 +6,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
@@ -143,6 +144,46 @@ def cmd_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_feedback(args: argparse.Namespace) -> int:
+    from .feedback import collect, to_markdown
+    from .github.client import GitHubClient, GitHubError
+
+    repo = args.repo or os.environ.get("GITHUB_REPOSITORY", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or ""):
+        print("sam feedback: give the repository as --repo OWNER/REPO.", file=sys.stderr)
+        return 2
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        print("sam feedback: set GITHUB_TOKEN or GH_TOKEN to a token that can read the repository.", file=sys.stderr)
+        return 2
+    trigger = args.trigger
+    if not trigger:
+        try:
+            trigger = _load_config(args.config, os.getcwd()).trigger
+        except Exception:
+            trigger = "@sam"
+    gh = GitHubClient(token, repo, api_url=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    try:
+        report = collect(gh, days=args.days, trigger=trigger)
+    except GitHubError as exc:
+        print(f"sam feedback: GitHub said {exc}", file=sys.stderr)
+        return 1
+    text = report.to_json() if args.format == "json" else to_markdown(report)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    else:
+        print(text, end="")
+    if args.cases:
+        with open(args.cases, "w", encoding="utf-8") as fh:
+            json.dump(report.cases(), fh, indent=1)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary and args.format != "json":
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sam", description="Sam, an AI code reviewer.")
     p.add_argument("--verbose", action="store_true", help="print debug logs")
@@ -185,6 +226,15 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "init":
             cp.add_argument("--force", action="store_true")
 
+    fb = sub.add_parser("feedback", help="collect the team's reactions and replies to Sam's comments")
+    fb.add_argument("--repo", help="OWNER/REPO (default: GITHUB_REPOSITORY)")
+    fb.add_argument("--days", type=int, default=30, help="how far back to look (default: 30)")
+    fb.add_argument("--format", choices=["markdown", "json"], default="markdown")
+    fb.add_argument("--out", help="write the report to this file instead of printing it")
+    fb.add_argument("--cases", help="also write false alarms and missed reports to this JSON file")
+    fb.add_argument("--config", help="path to a .sam.yaml file, for a custom @ trigger")
+    fb.add_argument("--trigger", help="the @ name Sam answers to (default: from the config, else @sam)")
+
     sub.add_parser("version", help="print the version")
     return p
 
@@ -202,6 +252,8 @@ def main(argv: list[str] | None = None, provider_factory: Callable[[Config], LLM
         return cmd_action(args)
     if args.command == "config":
         return cmd_config(args)
+    if args.command == "feedback":
+        return cmd_feedback(args)
     if args.command == "version":
         print(__version__)
         return 0

@@ -11,6 +11,7 @@ Mention Sam in a pull request comment. Only repository owners, organization memb
 | `@sam resume` | Restarts automatic reviews. |
 | `@sam config` | Posts the settings in use. |
 | `@sam help` | Lists the commands. |
+| `@sam missed <what>` | Records a problem Sam should have flagged, for example "@sam missed: no rate limit on the login endpoint". Sam replies to say it's noted, with no model call. Write it on the line in question to record the file and line too. `sam feedback` collects these. See [feedback.md](feedback.md). |
 | `@sam <question>` or `@sam ask <question>` | Answers a question with the diff and recent comments in view, for example "@sam what happens if `load_batch` gets an empty list?" |
 | `@sam ignore` in the pull request description | Skips automatic reviews for that pull request. |
 

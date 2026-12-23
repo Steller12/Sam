@@ -22,7 +22,7 @@ KNOWN = {
 
 @dataclass
 class Command:
-    name: str  # review | full_review | summary | pause | resume | help | config | ignore | ask
+    name: str  # review | full_review | summary | pause | resume | help | config | ignore | missed | ask
     argument: str = ""
 
 
@@ -53,6 +53,11 @@ def parse(text: str, trigger: str) -> Command | None:
         key = " ".join(words[:n])
         if key in KNOWN and len(words) == n:
             return Command(KNOWN[key])
+    if words and words[0].rstrip(":,-") == "missed":
+        # "@sam missed: <what>" reports a problem Sam should have flagged. `sam feedback` collects these.
+        parts = after.split(None, 1)
+        note = parts[1].lstrip(":,- ").strip() if len(parts) > 1 else ""
+        return Command("missed", note)
     if words and words[0] in ("ask", "explain"):
         question = after.split(None, 1)[1] if len(after.split(None, 1)) > 1 else ""
         if words[0] == "explain":

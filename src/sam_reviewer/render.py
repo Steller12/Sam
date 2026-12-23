@@ -136,6 +136,12 @@ def paused_notice(config: Config) -> str:
     )
 
 
+MISSED_ACK = (
+    "Thanks, I've noted this as something I missed. `sam feedback` collects these reports so they can be "
+    "added to my tests."
+)
+
+
 def commands_help(config: Config) -> str:
     t = config.trigger
     return "\n".join(
@@ -146,6 +152,7 @@ def commands_help(config: Config) -> str:
             f"- `{t} pause` / `{t} resume`: stop or restart automatic reviews on this pull request.",
             f"- `{t} ask <question>` (or just `{t} <question>`): ask about this pull request.",
             f"- `{t} config`: show the settings Sam is using.",
+            f"- `{t} missed <what>`: report a problem Sam should have flagged, so it can be added to Sam's tests.",
             f"- `{t} help`: show this list.",
             f"- Reply to any of Sam's review comments with `{t} ...` to discuss that comment.",
             f"- Put `{t} ignore` in the pull request description to skip automatic reviews.",

@@ -430,6 +430,8 @@ class ActionRunner:
                 f"Settings in use (from `{self.config_path}` on the base branch, plus defaults):{note}\n\n"
                 f"```yaml\n{self.config.to_yaml()}```\n\n{render.CHAT_MARKER}",
             )
+        elif cmd.name == "missed":
+            self._post_comment(number, render.MISSED_ACK + f"\n\n{render.CHAT_MARKER}")
         elif cmd.name == "ask":
             if not self.config.chat["enabled"]:
                 self._note("ignored: chat is turned off")
@@ -511,6 +513,17 @@ class ActionRunner:
             self._note("ignored: commenter is not a member or collaborator")
             return 0
         thread_root_id = root_id or comment["id"]
+        cmd = commands.parse(body, self.config.trigger)
+        if cmd is not None and cmd.name == "missed":
+            # A report for `sam feedback`; no model call needed.
+            reply = render.MISSED_ACK + f"\n\n{render.CHAT_MARKER}"
+            if self.dry_run:
+                self._note("dry-run: would acknowledge a missed-issue report")
+                print(reply)
+            else:
+                self.gh.reply_to_review_comment(number, thread_root_id, reply)
+                self._note("acknowledged a missed-issue report")
+            return 0
         thread = [
             c
             for c in self.gh.list_review_comments(number)

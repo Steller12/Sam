@@ -267,3 +267,29 @@ def test_run_from_env_reads_event_file(tmp_path, monkeypatch):
     path.write_text(json.dumps({"action": "closed", "pull_request": {"number": 1}}))
     env = {"GITHUB_TOKEN": "x", "GITHUB_REPOSITORY": "o/r", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(path)}
     assert run_from_env(env) == 0
+
+
+def test_missed_report_is_acknowledged_without_the_model(fake_github):
+    fake_github.add_pr()
+    runner, llm = make_runner(fake_github, "issue_comment", comment_event("@sam missed: the loader never checks the path"))
+    runner.run()
+    assert llm.calls == []
+    assert fake_github.issue_comments[-1]["body"].startswith("Thanks, I've noted this as something I missed.")
+
+
+def test_missed_report_in_a_review_thread(fake_github):
+    fake_github.add_pr()
+    event = {
+        "action": "created",
+        "pull_request": {"number": 7},
+        "comment": {
+            "id": 778, "body": "@sam missed this path is user controlled", "path": "app/loader.py",
+            "author_association": "OWNER", "user": {"login": "alice", "type": "User"},
+        },
+        "sender": {"login": "alice", "type": "User"},
+    }
+    fake_github.review_comments.append({**event["comment"], "created_at": "2026-12-20T11:30:00Z"})
+    runner, llm = make_runner(fake_github, "pull_request_review_comment", event)
+    runner.run()
+    assert llm.calls == []
+    assert fake_github.review_comments[-1]["in_reply_to_id"] == 778
