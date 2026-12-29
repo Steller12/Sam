@@ -27,22 +27,29 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable
 
+from sam_reviewer.bench import (  # noqa: F401  (re-exported for the tests)
+    FAMILY,
+    KIND_WORDS,
+    NEAR,
+    RULE_CWE,
+    at_bug,
+    case_files,
+    family,
+    fetch_file,
+    right_kind,
+    score_case,
+)
 from sam_reviewer.config import Config, load_config_text
-from sam_reviewer.diff import FilePatch, whole_file_patch
+from sam_reviewer.diff import FilePatch
 from sam_reviewer.review import Finding, PRInfo, Reviewer
-from sam_reviewer.security.flow import FLOW_RULES
-from sam_reviewer.security.rules import RULES_BY_ID
 
 HERE = Path(__file__).resolve().parent
-NEAR = 10  # a comment within this many lines of the fixed code counts as "at the bug"
 
 # Price per million tokens (input, output, cache read, cache write), from Anthropic's
 # price list. Used only to print what the run cost.
@@ -52,109 +59,6 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
     "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0),
 }
-
-FAMILY = {"CWE-77": "CWE-78", "CWE-95": "CWE-94", "CWE-1336": "CWE-94"}
-
-# Words a comment uses when it describes each kind of problem.
-KIND_WORDS = {
-    "CWE-79": r"\bxss\b|cross[- ]site script|html injection|script injection|unescaped|not escaped|without escaping|escap|sanitiz|innerhtml|dangerouslysetinnerhtml|mark_safe|v-html|\|\s*safe\b|\|\s*raw\b",
-    "CWE-22": r"path traversal|directory traversal|\.\./|zip ?slip|arbitrary file|outside (of )?(the )?(base|root|upload|intended|allowed|target)|escape the (directory|folder|root)",
-    "CWE-78": r"command injection|shell injection|os command|shell=true|arbitrary command|argument injection|command execution",
-    "CWE-89": r"sql injection|\bsqli\b|raw sql|unparameteri|string[- ]built (sql|query)|concatenat\w* (into|in) (the |a )?(sql|query)",
-    "CWE-918": r"\bssrf\b|server[- ]side request|internal (network|address|host|service)|metadata (endpoint|service|address)|arbitrary url|any url|attacker[- ]controlled url",
-    "CWE-94": r"code injection|remote code execution|\brce\b|arbitrary code|\beval\b|template injection|\bssti\b|sandbox (escape|bypass)|\bexec\b|code execution",
-    "CWE-502": r"deseriali|unpickl|pickle|yaml\.load|unserialize|marshal|objectinputstream|gadget",
-    "CWE-601": r"open redirect|unvalidated redirect|redirect\w* (users? )?to (an )?(arbitrary|external|attacker|any|untrusted)",
-    "CWE-611": r"\bxxe\b|external entit|\bdtd\b|entity expansion|billion laughs",
-    "CWE-295": r"certificate|tls verif|ssl verif|verify\s*=\s*false|hostname verif|insecureskipverify|man[- ]in[- ]the[- ]middle|\bmitm\b",
-    "CWE-347": r"signature|\bjwt\b|\bhmac\b|forg(e|ed|ery)|alg(orithm)?\W+none|unsigned|not verified|without verif",
-    "CWE-1333": r"redos|regular expression denial|backtracking|super-?linear|polynomial|exponential|regex\w*.{0,40}(denial|\bdos\b|slow|hang|cpu)",
-    "CWE-352": r"\bcsrf\b|\bxsrf\b|cross[- ]site request forgery|samesite",
-    "CWE-434": r"upload|file (type|extension)|content[- ]type|\bmime\b",
-    "CWE-208": r"timing|constant[- ]time|compare_digest|hash_equals|timingsafeequal|side[- ]channel",
-    "CWE-915": r"mass assignment|prototype pollution|__proto__|over-?posting|attribute injection|arbitrary (field|attribute|propert)",
-}
-
-RULE_CWE = {r.id: r.cwe for r in list(RULES_BY_ID.values()) + list(FLOW_RULES.values())}
-RULE_IN_BODY = re.compile(r"rule `([\w.-]+)`")
-
-
-def family(cwe: str) -> str:
-    return FAMILY.get(cwe, cwe)
-
-
-def right_kind(f: Finding, cwes: list[str]) -> bool:
-    """Does this comment describe the same kind of problem as the advisory?"""
-    want = {family(c) for c in cwes}
-    m = RULE_IN_BODY.search(f.body or "")
-    if m and family(RULE_CWE.get(m.group(1), "")) in want:
-        return True
-    text = f"{f.title}\n{f.body}".lower()
-    return any(re.search(KIND_WORDS[c], text) for c in want if c in KIND_WORDS)
-
-
-def at_bug(f: Finding, files: dict[str, list[list[int]]]) -> bool:
-    ranges = files.get(f.path) or []
-    return any(f.start_line <= b + NEAR and f.end_line >= a - NEAR for a, b in ranges)
-
-
-def score_case(case: dict[str, Any], findings: list[Finding]) -> dict[str, Any]:
-    kind = [f for f in findings if right_kind(f, case["cwe"])]
-    spot = [f for f in kind if at_bug(f, case["files"])]
-    other = [f for f in findings if f not in kind]
-    return {
-        "at_bug": bool(spot),
-        "at_bug_by_model": any(f.source == "model" for f in spot),
-        "right_kind": bool(kind),
-        "anything": bool(findings),
-        "comments": len(findings),
-        "other_comments": len(other),
-        "other_serious": sum(1 for f in other if f.severity in ("critical", "major")),
-    }
-
-
-# ----------------------------------------------------------------------------- fetching
-
-def fetch_file(repo: str, sha: str, path: str, cache: Path, get: Callable[[str], str] | None = None) -> str | None:
-    """The file as it was at `sha`, from GitHub, cached on disk. Only read, never run."""
-    dest = cache / repo.replace("/", "__") / sha / path
-    if dest.is_file():
-        return dest.read_text(encoding="utf-8", errors="replace")
-    url = f"https://raw.githubusercontent.com/{repo}/{sha}/{path}"
-    try:
-        text = get(url) if get else _http_get(url)
-    except Exception as exc:  # network problems are reported per case, not fatal
-        print(f"  could not fetch {repo}:{path} ({exc})", file=sys.stderr)
-        return None
-    if text is None:
-        return None
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(text, encoding="utf-8")
-    return text
-
-
-def _http_get(url: str) -> str | None:
-    import httpx
-
-    headers = {"User-Agent": "sam-eval"}
-    for attempt in range(3):
-        r = httpx.get(url, headers=headers, timeout=60, follow_redirects=True)
-        if r.status_code == 200:
-            return r.text
-        if r.status_code == 404:
-            return None
-        time.sleep(2 * (attempt + 1))
-    r.raise_for_status()
-    return None
-
-
-def case_files(case: dict[str, Any], cache: Path, get: Callable[[str], str] | None = None) -> list[FilePatch]:
-    out = []
-    for path in case["files"]:
-        text = fetch_file(case["repo"], case["vulnerable_commit"], path, cache, get)
-        if text is not None:
-            out.append(whole_file_patch(path, text))
-    return out
 
 
 # ----------------------------------------------------------------------------- running
@@ -274,10 +178,20 @@ def report(result: dict[str, Any], model: str | None = None, usage: dict[str, in
     return "\n".join(lines) + "\n"
 
 
+def load_cases(path: Path) -> list[dict[str, Any]]:
+    """Cases from cases.json ({"cases": [...]}) or from a .jsonl file such as
+    eval/evolve/cases.jsonl, one case per line."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".jsonl":
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    return json.loads(text)["cases"]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--cases-file", default=str(HERE / "cases.json"))
     ap.add_argument("--cases", type=int, default=0, help="only the first N cases (0 means all)")
+    ap.add_argument("--split", choices=["train", "held"], help="only cases from this half (for eval/evolve/cases.jsonl)")
     ap.add_argument("--free-only", action="store_true", help="skip the model (no cost)")
     ap.add_argument("--model", default=None, help="model name, default from Sam's config")
     ap.add_argument("--effort", default=None)
@@ -286,7 +200,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="ai-review-results.json")
     a = ap.parse_args(argv)
 
-    cases = json.loads(Path(a.cases_file).read_text())["cases"]
+    cases = load_cases(Path(a.cases_file))
+    if a.split:
+        cases = [c for c in cases if c.get("split") == a.split]
     if a.cases:
         cases = cases[: a.cases]
     config = eval_config(a.model, a.effort)

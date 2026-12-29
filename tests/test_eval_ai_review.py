@@ -9,6 +9,7 @@ from pathlib import Path
 from conftest import FakeLLM
 
 from sam_reviewer.review import Finding
+from sam_reviewer.security.rules import RULES_BY_ID
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("sam_eval_ai_review", ROOT / "eval" / "ai-review" / "run.py")
@@ -60,7 +61,7 @@ def test_the_wrong_kind_or_a_far_away_line_is_not_a_catch():
 
 
 def test_a_rule_comment_counts_by_its_rule_kind():
-    rule = next(r for r in ev.RULES_BY_ID.values() if r.cwe == "CWE-89")
+    rule = next(r for r in RULES_BY_ID.values() if r.cwe == "CWE-89")
     f = finding(rule.title, 6, source="security-scan")
     f.body = f"Risk.\n\n<sub>ref · rule `{rule.id}`</sub>"
     s = ev.score_case(CASE, [f])

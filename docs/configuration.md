@@ -83,6 +83,18 @@ reviews:
 | `ignore_usernames` | `["dependabot[bot]", "renovate[bot]"]` | Skip pull requests opened by these accounts. |
 | `labels` | `[]` | Only review pull requests with one of these labels. `"!label"` skips pull requests with that label. |
 
+## `learning`
+
+What Sam learns from the team's reactions and replies. See [evolving.md](evolving.md).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Learn from the team's feedback and use what was learned. |
+| `days` | `90` | How far back feedback counts. |
+| `min_wrong` | `3` | Wrong marks from the team before a check is turned off. |
+| `refresh_hours` | `12` | How old Sam's memory may get before a review learns again. |
+| `keep_rules` | `[]` | Checks that are never turned off or demoted, whatever the feedback. |
+
 ## `knowledge`
 
 | Key | Default | Meaning |

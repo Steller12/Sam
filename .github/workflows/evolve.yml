@@ -1,0 +1,78 @@
+name: Sam evolve
+
+# Once a week Sam tests itself on the newest GitHub-reviewed security advisories.
+# For bugs its free checks miss, the model drafts a new check; a draft is kept only when
+# it catches the bug, stays quiet after the fix and stays quiet on well-known projects.
+# The test suite then runs, and the new checks are pushed to main only if it passes.
+#
+# Without a model signed in it still runs, and only records how Sam did on each bug in
+# eval/evolve/cases.jsonl. With one, it asks for at most 10 drafts a week (about $1 to $3
+# with Claude Opus 5.5). Sign-in is the same as Sam's own: the ANTHROPIC_* variables for
+# Workload Identity Federation, or an ANTHROPIC_API_KEY secret. See docs/evolving.md.
+on:
+  schedule:
+    - cron: "17 2 * * 1" # Mondays 02:17 UTC
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Advisories from the last N days
+        required: false
+        default: "8"
+      max_drafts:
+        description: Most checks to ask the model for
+        required: false
+        default: "10"
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: sam-evolve
+  cancel-in-progress: false
+
+jobs:
+  evolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet -e ".[dev]"
+      - uses: actions/cache@v4
+        with:
+          path: .sam-evolve-cache/corpus
+          key: sam-evolve-corpus-v1
+      - name: Test Sam on new advisories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SAM_EVAL_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          DAYS: ${{ inputs.days || '8' }}
+          MAX_DRAFTS: ${{ inputs.max_drafts || '10' }}
+        run: |
+          # Only set what was configured, so an empty secret doesn't hide the federation sign-in.
+          [ -n "$SAM_EVAL_KEY" ] && export ANTHROPIC_API_KEY="$SAM_EVAL_KEY"
+          unset SAM_EVAL_KEY
+          [ -n "$FEDERATION_RULE_ID" ] && export ANTHROPIC_FEDERATION_RULE_ID="$FEDERATION_RULE_ID"
+          [ -n "$ORGANIZATION_ID" ] && export ANTHROPIC_ORGANIZATION_ID="$ORGANIZATION_ID"
+          [ -n "$SERVICE_ACCOUNT_ID" ] && export ANTHROPIC_SERVICE_ACCOUNT_ID="$SERVICE_ACCOUNT_ID"
+          [ -n "$WORKSPACE_ID" ] && export ANTHROPIC_WORKSPACE_ID="$WORKSPACE_ID"
+          case "$DAYS$MAX_DRAFTS" in *[!0-9]*) echo "::error::days and max_drafts must be numbers"; exit 1 ;; esac
+          sam evolve --days "$DAYS" --max-drafts "$MAX_DRAFTS"
+      - name: Run the tests with the new checks
+        run: python -m pytest -q
+      - name: Push the results
+        run: |
+          git add eval/evolve/cases.jsonl src/sam_reviewer/security/rule_packs/evolved.yaml
+          if git diff --cached --quiet; then echo "Nothing new."; exit 0; fi
+          added=$(git diff --cached --numstat src/sam_reviewer/security/rule_packs/evolved.yaml | awk '{print $1}')
+          git -c user.name="sam-evolve[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Sam evolve: weekly test on new advisories" -m "Checks file lines added: ${added:-0}"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main

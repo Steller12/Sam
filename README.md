@@ -46,9 +46,13 @@ Reply to any of Sam's inline comments to discuss that comment, for example "@sam
 
 Only repository owners, organization members and collaborators can trigger Sam, so strangers can't spend your API credit.
 
-## Making Sam better with your team's feedback
+## Sam improves by itself
 
-React 👍 or 👎 on Sam's comments, reply when one is wrong, and write `@sam missed <what>` when Sam overlooked something. `sam feedback --repo OWNER/REPO` then reports which comments helped, which were wrong and which rules they came from, and lists the missed problems as material for new test cases. It only reads GitHub, so it costs nothing. See [docs/feedback.md](docs/feedback.md).
+React 👍 or 👎 on Sam's comments, reply when one is wrong, and write `@sam missed <what>` when Sam overlooked something. Sam learns from that on its own once a day: checks your team keeps marking wrong are turned off (in one folder or everywhere), and the team's notes become lessons the model reads on every review. Only owners, members and collaborators count.
+
+Every week Sam also tests itself on the newest security advisories and adds new checks for the bugs it missed, keeping only those that catch the bug and stay quiet on well-known projects.
+
+Both run with no one in the loop. See [docs/evolving.md](docs/evolving.md) for how it works and how to undo it, and [docs/feedback.md](docs/feedback.md) for a report of the team's feedback (`sam feedback`).
 
 ## Use it locally
 

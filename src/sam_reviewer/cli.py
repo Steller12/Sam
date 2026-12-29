@@ -275,6 +275,19 @@ def build_parser() -> argparse.ArgumentParser:
     lp.add_argument("--dry-run", action="store_true", help="learn but don't save Sam's memory")
     lp.add_argument("--show", action="store_true", help="only show what is stored, don't learn")
 
+    ev = sub.add_parser("evolve", help="test Sam on new security advisories and add checks that pass")
+    ev.add_argument("--days", type=int, default=8, help="advisories published in the last N days (default 8)")
+    ev.add_argument("--limit", type=int, default=300, help="read at most this many advisories")
+    ev.add_argument("--max-cases", type=int, default=80, help="test at most this many new cases")
+    ev.add_argument("--max-drafts", type=int, default=10, help="ask the model for at most this many checks")
+    ev.add_argument("--advisory-db", help="read advisories from a local copy of github/advisory-database")
+    ev.add_argument("--cases-file", default="eval/evolve/cases.jsonl", help="where test cases are recorded")
+    ev.add_argument("--pack", help="rule pack to add checks to (default: Sam's evolved.yaml)")
+    ev.add_argument("--cache", default=".sam-evolve-cache", help="folder for downloads")
+    ev.add_argument("--model", help="model for drafting checks (default from Sam's config)")
+    ev.add_argument("--free-only", action="store_true", help="don't use a model; only record cases")
+    ev.add_argument("--dry-run", action="store_true", help="write nothing")
+
     sub.add_parser("version", help="print the version")
     return p
 
@@ -296,6 +309,10 @@ def main(argv: list[str] | None = None, provider_factory: Callable[[Config], LLM
         return cmd_feedback(args)
     if args.command == "learn":
         return cmd_learn(args)
+    if args.command == "evolve":
+        from .evolve import run_cli
+
+        return run_cli(args)
     if args.command == "version":
         print(__version__)
         return 0

@@ -9,6 +9,9 @@ on:
     types: [created]
   pull_request_review_comment:
     types: [created]
+  # Once a day Sam learns from the team's reactions and replies (see docs/evolving.md).
+  schedule:
+    - cron: "23 3 * * *"
   workflow_dispatch:
     inputs:
       pr_number:
@@ -16,7 +19,9 @@ on:
         required: true
 
 permissions:
-  contents: read
+  # write lets Sam keep what it learns on a branch called sam-memory. Sam never changes
+  # your code; with `read` it still reviews, it just can't save what it learned.
+  contents: write
   pull-requests: write
   issues: write
   # Lets Sam sign in to your Claude Console account without an API key
@@ -34,6 +39,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request' ||
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '@sam')) ||
       (github.event_name == 'pull_request_review_comment' && github.event.comment.user.type != 'Bot')
     runs-on: ubuntu-latest

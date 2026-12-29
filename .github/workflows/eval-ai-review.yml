@@ -1,13 +1,24 @@
 name: AI review test
 
-# Runs Sam on 50 known, fixed security bugs and reports how many it catches.
-# It spends Claude credit (roughly $8 to $20 with Claude Opus 5.5), so it only runs by hand:
+# Runs Sam on known, fixed security bugs and reports how many it catches: the 50 starter
+# bugs, or the bugs from new advisories in eval/evolve/cases.jsonl (one per repository,
+# with a third of the repositories held back to confirm that changes really help).
+# It spends Claude credit (roughly $8 to $20 for 50 bugs with Claude Opus 5.5), so it only runs by hand:
 # Actions tab -> "AI review test" -> Run workflow.
 on:
   workflow_dispatch:
     inputs:
+      case_set:
+        description: Which bugs to test on
+        type: choice
+        options:
+          - starter (50 bugs)
+          - new advisories, held back
+          - new advisories, training
+          - new advisories, all
+        default: starter (50 bugs)
       cases:
-        description: How many cases to run (0 means all 50)
+        description: How many cases to run (0 means all in the set)
         required: false
         default: "0"
       model:
@@ -47,6 +58,7 @@ jobs:
           SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
           CASES: ${{ inputs.cases }}
+          CASE_SET: ${{ inputs.case_set }}
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
         run: |
@@ -59,6 +71,11 @@ jobs:
           [ -n "$WORKSPACE_ID" ] && export ANTHROPIC_WORKSPACE_ID="$WORKSPACE_ID"
           case "$CASES" in ''|*[!0-9]*) echo "::error::cases must be a number"; exit 1 ;; esac
           args=(--cases "$CASES" --out ai-review-results.json)
+          case "$CASE_SET" in
+            "new advisories, held back") args+=(--cases-file eval/evolve/cases.jsonl --split held) ;;
+            "new advisories, training") args+=(--cases-file eval/evolve/cases.jsonl --split train) ;;
+            "new advisories, all") args+=(--cases-file eval/evolve/cases.jsonl) ;;
+          esac
           [ -n "$MODEL" ] && args+=(--model "$MODEL")
           [ -n "$EFFORT" ] && args+=(--effort "$EFFORT")
           python eval/ai-review/run.py "${args[@]}"
