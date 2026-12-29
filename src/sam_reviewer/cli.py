@@ -10,6 +10,7 @@ import re
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
+from pathlib import Path
 
 from . import __version__
 from .config import (
@@ -24,6 +25,7 @@ from .diff import attach_full_text, parse_git_diff
 from .llm import LLMError, LLMProvider, make_provider
 from .local import GitError, local_diff, read_guidelines, repo_root
 from .render import local_report
+from .related import RepoIndex
 from .review import PRInfo, Reviewer
 from .scan_cli import add_parsers as add_scan_parsers
 from .scan_cli import cmd_rules, cmd_scan
@@ -91,7 +93,9 @@ def cmd_review(args: argparse.Namespace, provider_factory: Callable[[Config], LL
         print(f"sam: {exc}", file=sys.stderr)
         return 2
     guidelines = read_guidelines(config, root or os.getcwd())
-    reviewer = Reviewer(config, llm, guidelines)
+    # In a checkout, the working tree is where callers of changed functions are looked up.
+    repo = RepoIndex(Path(root)) if root and config.reviews["related_code"] else None
+    reviewer = Reviewer(config, llm, guidelines, repo=repo)
     result = reviewer.review(info, files, do_summary=not args.no_summary)
 
     if args.format == "json":

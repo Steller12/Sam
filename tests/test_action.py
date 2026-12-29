@@ -323,3 +323,41 @@ def test_review_uses_what_sam_learned(fake_github):
     assert "Watch for unclosed files in loaders" in llm.calls[0]["user"]
     [summary] = fake_github.summary_comments()
     assert "What Sam learned from your team" in summary["body"] and "py-shell-true" in summary["body"]
+
+
+def _source_tarball(files: dict[str, str]) -> bytes:
+    import io
+    import tarfile
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(f"o-r-base000/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def test_review_shows_callers_from_the_base_branch(fake_github):
+    fake_github.add_pr()
+    fake_github.files[7] = [{
+        "filename": "app/settings.py", "status": "modified", "additions": 2, "deletions": 0,
+        "patch": "@@ -1,2 +1,4 @@\n import os\n+def load_settings(path):\n+    return open(path).read()\n x = 1",
+    }]
+    fake_github.tarballs["base000"] = _source_tarball({
+        "app/settings.py": "import os\nx = 1\n",
+        "app/web.py": "cfg = load_settings(request.args['file'])\n",
+    })
+    runner, llm = make_runner(fake_github, "pull_request", pr_event())
+    assert runner.run() == 0
+    user = [c for c in llm.calls if c["kind"] == "review"][0]["user"]
+    assert "app/web.py:1: cfg = load_settings(request.args['file'])" in user
+
+
+def test_review_goes_on_without_the_base_branch(fake_github):
+    fake_github.add_pr()
+    runner, llm = make_runner(fake_github, "pull_request", pr_event(), review_llm())
+    assert runner.run() == 0
+    assert len(fake_github.reviews) == 1
+    assert "<related_code>" not in [c for c in llm.calls if c["kind"] == "review"][0]["user"]

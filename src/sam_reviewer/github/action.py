@@ -6,7 +6,10 @@ import json
 import logging
 import os
 import re
+import shutil
+import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from .. import commands, learning, prompts, render
@@ -15,6 +18,7 @@ from ..diff import FilePatch, attach_full_text, file_patch_from_github
 from ..filters import is_path_included
 from ..llm import LLMError, LLMProvider, make_provider
 from ..memory import Memory
+from ..related import RepoIndex
 from ..render import State
 from ..review import Finding, PRInfo, Reviewer, ReviewResult
 from ..security.flow import wants_full_text
@@ -142,6 +146,19 @@ class ActionRunner:
             fetched += 1
             if text and used + len(text) <= self.MAX_FULL_BYTES and attach_full_text(fp, text):
                 used += len(text)
+
+    def _download_base(self, base_sha: str) -> Path | None:
+        """The target branch's source files, so the model can see where changed functions
+        are called. Only the base (already merged) code is read, never run. Any failure
+        just means no callers are shown."""
+        if not self.config.reviews["related_code"]:
+            return None
+        dest = Path(tempfile.mkdtemp(prefix="sam-src-"))
+        if self.gh.download_source(base_sha, dest):
+            return dest
+        shutil.rmtree(dest, ignore_errors=True)
+        self._note("could not download the base branch, so callers of changed code are not shown")
+        return None
 
     @staticmethod
     def _is_bot(user: dict[str, Any] | None) -> bool:
@@ -312,14 +329,25 @@ class ActionRunner:
 
         self._attach_full_text(files_to_review, head_sha)
         memory = self.refresh_memory() if review else self.memory
-        reviewer = Reviewer(self.config, self.llm, self.load_guidelines(pr["base"]["sha"]), memory)
-        result = reviewer.review(
-            self.pr_info(pr),
-            files_to_review,
-            summary_files=pr_files,
-            existing_fingerprints=self._existing_fingerprints(number) if review else set(),
-            do_review=review,
-        )
+        source_dir = self._download_base(pr["base"]["sha"]) if review and files_to_review else None
+        try:
+            reviewer = Reviewer(
+                self.config,
+                self.llm,
+                self.load_guidelines(pr["base"]["sha"]),
+                memory,
+                repo=RepoIndex(source_dir) if source_dir else None,
+            )
+            result = reviewer.review(
+                self.pr_info(pr),
+                files_to_review,
+                summary_files=pr_files,
+                existing_fingerprints=self._existing_fingerprints(number) if review else set(),
+                do_review=review,
+            )
+        finally:
+            if source_dir:
+                shutil.rmtree(source_dir, ignore_errors=True)
 
         # Comments must sit on lines of the pull request's own diff.
         pr_map = {f.path: f for f in pr_files}

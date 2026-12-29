@@ -532,35 +532,9 @@ class Corpus:
 
 def _download_tarball(url: str, dest: Path) -> bool:
     """Download and unpack only regular code files; links and odd paths are skipped."""
-    import httpx
+    from .related import download_tarball
 
-    dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryFile() as tmp:
-        try:
-            with httpx.stream("GET", url, timeout=300, follow_redirects=True) as r:
-                if r.status_code != 200:
-                    return False
-                for chunk in r.iter_bytes():
-                    tmp.write(chunk)
-        except httpx.HTTPError:
-            return False
-        tmp.seek(0)
-        with tarfile.open(fileobj=tmp, mode="r:gz") as tar:
-            for m in tar:
-                if not m.isfile() or m.size > MAX_FILE_BYTES:
-                    continue
-                parts = m.name.split("/")[1:]  # drop the top folder GitHub adds
-                if not parts or any(p in ("", ".", "..") for p in parts):
-                    continue
-                name = parts[-1]
-                if not any(glob_match(p, name) for p in CODE):
-                    continue
-                target = dest.joinpath(*parts)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                src = tar.extractfile(m)
-                if src is not None:
-                    target.write_bytes(src.read())
-    return True
+    return download_tarball(url, dest, timeout=300, max_bytes=400_000_000)
 
 
 def near(hits: list[list[Any]], files: dict[str, list[list[int]]]) -> bool:

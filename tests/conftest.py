@@ -90,6 +90,7 @@ class FakeGitHub:
         self.files: dict[int, list[dict]] = {}
         self.compares: dict[tuple[str, str], dict] = {}
         self.contents: dict[tuple[str, str], str] = {}
+        self.tarballs: dict[str, bytes] = {}
         self.issue_comments: list[dict] = []
         self.review_comments: list[dict] = []
         self.reviews: list[dict] = []
@@ -132,6 +133,10 @@ class FakeGitHub:
             return httpx.Response(200, json=self.pulls[n])
         if m := re.fullmatch(r"/repos/o/r/pulls/(\d+)/files", path):
             return httpx.Response(200, json=self.files[int(m.group(1))])
+        if m := re.fullmatch(r"/repos/o/r/tarball/(.+)", path):
+            if m.group(1) not in self.tarballs:
+                return httpx.Response(404, json={"message": "Not Found"})
+            return httpx.Response(200, content=self.tarballs[m.group(1)])
         if m := re.fullmatch(r"/repos/o/r/compare/(.+)\.\.\.(.+)", path):
             key = (m.group(1), m.group(2))
             if key not in self.compares:

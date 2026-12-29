@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -60,6 +61,14 @@ class GitHubClient:
                 message = resp.text
             raise GitHubError(resp.status_code, str(message)[:500])
         return resp
+
+    def download_source(self, sha: str, dest: Path) -> bool:
+        """Unpack the repository's source files at `sha` into `dest` (read as text only).
+        GitHub answers with a redirect to a short-lived download link; the token is not
+        sent to that other host."""
+        from ..related import download_tarball
+
+        return download_tarball(self._url(f"/repos/{self.repo}/tarball/{sha}"), dest, headers=self.headers, client=self.http)
 
     def get(self, path: str, **params: Any) -> Any:
         return self.request("GET", path, params=params or None).json()

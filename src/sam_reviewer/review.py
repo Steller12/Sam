@@ -13,6 +13,7 @@ from .config import CATEGORIES, SEVERITIES, Config, severity_rank
 from .diff import FilePatch
 from .filters import instructions_for, is_path_included
 from .memory import Memory
+from .related import RepoIndex, build_context
 from .llm.base import LLMError, LLMProvider
 from .secrets_scan import scan
 from .security import Hit, run_security_scan
@@ -165,8 +166,17 @@ def finding_excerpt(fp: FilePatch, start: int, end: int, window: int = VERIFY_WI
 
 
 class Reviewer:
-    def __init__(self, config: Config, llm: LLMProvider | None, guidelines: str = "", memory: Memory | None = None) -> None:
+    def __init__(
+        self,
+        config: Config,
+        llm: LLMProvider | None,
+        guidelines: str = "",
+        memory: Memory | None = None,
+        repo: RepoIndex | None = None,
+    ) -> None:
         self.config = config
+        self.repo = repo
+        self._related: dict[str, str] = {}
         self.llm = llm
         self.guidelines = guidelines
         self.memory = memory or Memory.empty()
@@ -258,6 +268,12 @@ class Reviewer:
             more = f" (and {len(others) - 100} more)" if len(others) > 100 else ""
             parts.append("Other files changed in this pull request (reviewed separately): " + ", ".join(shown) + more)
         parts.append(prompts.wrap("diff", "\n\n".join(fp.annotated() for fp in batch)))
+        related = [f"## {fp.path}\n{self._related[fp.path]}" for fp in batch if self._related.get(fp.path)]
+        if related:
+            parts.append(
+                "Code around the change that the diff does not show, for context. Use it to judge the change; "
+                "comment only on lines of the diff:\n" + prompts.wrap("related_code", "\n\n".join(related))
+            )
         leads = self._leads_block(batch)
         if leads:
             parts.append(leads)
@@ -504,6 +520,9 @@ class Reviewer:
                 self._leads.setdefault(h.path, []).append(h)
 
         model_inline: list[Finding] = []
+        self._related = {}
+        if do_review and selected and self.llm is not None and r["related_code"]:
+            self._related = build_context(selected, self.repo)
         if do_review and selected and self.llm is not None:
             batches = self.make_batches(selected)
             all_paths = [fp.path for fp in selected]

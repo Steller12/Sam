@@ -44,6 +44,9 @@ reviews:
   # the code and drops the ones the code does not back up. One small extra call,
   # only when there are comments to check.
   verify_findings: true
+  # Show the model the start of each changed function and where changed functions
+  # are called elsewhere in the repository. Read as text, never run.
+  related_code: true
   max_comments: 30
   max_files: 150
   # Files whose diff is longer than this are skipped.
