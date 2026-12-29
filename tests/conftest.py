@@ -37,7 +37,9 @@ class FakeLLM:
         review: Callable[[str], dict] | dict | None = None,
         summary: dict | None = None,
         text: str = "Here is my answer.",
+        verify: Callable[[str], dict] | dict | None = None,
     ) -> None:
+        self.verify = verify if verify is not None else {"verdicts": []}
         self.review = review if review is not None else {"file_summaries": [], "comments": []}
         self.summary = summary or {
             "summary": ["**Bug Fix**: Files are now opened with an explicit mode."],
@@ -52,8 +54,10 @@ class FakeLLM:
         self.calls: list[dict[str, Any]] = []
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
-        kind = "review" if schema is prompts.REVIEW_SCHEMA else "summary"
+        kind = {id(prompts.REVIEW_SCHEMA): "review", id(prompts.VERIFY_SCHEMA): "verify"}.get(id(schema), "summary")
         self.calls.append({"kind": kind, "system": system, "user": user})
+        if kind == "verify":
+            return self.verify(user) if callable(self.verify) else json.loads(json.dumps(self.verify))
         if kind == "review":
             return self.review(user) if callable(self.review) else json.loads(json.dumps(self.review))
         return dict(self.summary)

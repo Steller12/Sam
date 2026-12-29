@@ -121,6 +121,48 @@ SUMMARY_SCHEMA = {
 }
 
 
+VERIFY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdicts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "keep": {"type": "boolean"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["id", "keep", "reason"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["verdicts"],
+    "additionalProperties": False,
+}
+
+
+def verify_system_prompt(config: Config) -> str:
+    return "\n\n".join(
+        [
+            "You double-check review comments that another reviewer wrote on a pull request, before they are "
+            "posted. For each numbered comment you get the lines of the change around it. Decide whether the "
+            "code shown backs the comment up.",
+            "Drop a comment (keep: false) when the code shown contradicts it, for example the input is a "
+            "constant or is already checked, the call is used correctly, or the line it names does not do what "
+            "it says; when it only guesses about code that is not shown and nothing shown points to a problem; "
+            "when it is about a removed line only; when it repeats another comment in the list; or when it is a "
+            "matter of taste presented as a bug.",
+            "Keep a comment (keep: true) when the code shown has the problem, or the problem is likely given "
+            "what is shown. When you are unsure about a security hole, data loss or a crash, keep it: a wrong "
+            "comment costs a reader a minute, a missed one can cost much more.",
+            "Give one verdict for every comment, with a short reason that points to the line that decided it.",
+            UNTRUSTED_NOTE.replace("<scanner_leads>", "<scanner_leads>, <comments>"),
+        ]
+    )
+
+
 def _language_line(config: Config) -> str:
     lang = config.language
     if lang and lang.lower() not in ("en", "en-us", "en-gb", "english"):

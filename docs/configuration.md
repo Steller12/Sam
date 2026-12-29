@@ -38,6 +38,7 @@ Check a file with `sam config validate .sam.yaml`, see the settings Sam will use
 | `estimate_effort` | `true` | Review effort from 1 to 5 with a time estimate. |
 | `poem` | `false` | A short poem about the change, for fun. |
 | `request_changes_workflow` | `false` | Mark the review "Changes requested" when there's a critical finding. |
+| `verify_findings` | `true` | Before posting, the model looks again at each of its comments next to the code around it and drops the ones the code doesn't back up. Scanner and secret findings aren't re-checked. It's one small extra call, and only when there are comments to post. If the call fails, every comment is kept. The summary shows how many were dropped. |
 | `max_comments` | `30` | Inline comments per review. The rest are listed in the review body. |
 | `max_files` | `150` | Files reviewed per pull request. |
 | `max_patch_lines` | `2000` | Files whose diff is longer are skipped. |

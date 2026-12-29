@@ -192,6 +192,8 @@ def summary_comment(
             status.append(f"- Last reviewed commit: {state.last_reviewed_sha[:7]}")
         if result.duplicates:
             status.append(f"- Already raised earlier, not repeated: {result.duplicates}")
+        if result.dropped:
+            status.append(f"- Dropped after a second look at the code: {len(result.dropped)}")
         if result.skipped:
             skipped = "\n".join(f"  - `{p}`: {why}" for p, why in result.skipped[:50])
             more = f"\n  - and {len(result.skipped) - 50} more" if len(result.skipped) > 50 else ""

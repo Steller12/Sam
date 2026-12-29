@@ -20,6 +20,8 @@ from .security import Hit, run_security_scan
 log = logging.getLogger(__name__)
 
 MAX_PARALLEL_BATCHES = 4
+VERIFY_WINDOW = 30  # lines of the change shown on each side of a comment when double-checking it
+VERIFY_CHARS = 60000  # size of one double-check call
 
 
 @dataclass
@@ -93,6 +95,7 @@ class ReviewResult:
     reviewed_files: list[str] = field(default_factory=list)
     skipped: list[tuple[str, str]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    dropped: list[tuple[Finding, str]] = field(default_factory=list)  # dropped after a second look, with why
 
     @property
     def all_findings(self) -> list[Finding]:
@@ -141,6 +144,24 @@ def _norm_path(p: str) -> str:
     while p.startswith("./"):
         p = p[2:]
     return p.lstrip("/")
+
+
+def finding_excerpt(fp: FilePatch, start: int, end: int, window: int = VERIFY_WINDOW) -> str:
+    """The part of a file's diff around a comment, with new-file line numbers."""
+    out = [f"## File: {fp.path}"]
+    for h in fp.hunks:
+        shown = False
+        cur = h.new_start
+        for ln in h.lines:
+            n = ln.new_no if ln.kind != "-" and ln.new_no else None
+            if n:
+                cur = n
+            if start - window <= cur <= end + window:
+                if not shown:
+                    out.append(h.header)
+                    shown = True
+                out.append(f"{n:>5} {ln.kind} {ln.text}" if n else f"      {ln.kind} {ln.text}")
+    return "\n".join(out)
 
 
 class Reviewer:
@@ -340,6 +361,69 @@ class Reviewer:
             inline.append(finding)
         return inline, outside, summaries
 
+    # ---------------------------------------------------------- double-check
+    def verify(self, pr: PRInfo, findings: list[Finding], files: list[FilePatch]) -> tuple[list[Finding], list[tuple[Finding, str]], list[str]]:
+        """Ask the model, in as few calls as fit, whether the code backs up each comment it wrote.
+
+        Returns (kept, dropped with reasons, problems). Any comment without a clear 'drop'
+        verdict is kept, and if a call fails its comments are all kept.
+        """
+        if self.llm is None or not findings:
+            return findings, [], []
+        by_path = {fp.path: fp for fp in files}
+        items: list[str] = []
+        for i, f in enumerate(findings):
+            fp = by_path.get(f.path)
+            code = finding_excerpt(fp, f.start_line, f.end_line) if fp else "(code not available)"
+            items.append(
+                f"### Comment {i}\nFile: {f.path}, lines {f.start_line}-{f.end_line}, {f.severity}, {f.category}\n"
+                f"Title: {f.title}\n{f.body[:1500]}\n\nCode:\n{code[:12000]}"
+            )
+        chunks: list[list[int]] = [[]]
+        size = 0
+        for i, text in enumerate(items):
+            if chunks[-1] and size + len(text) > VERIFY_CHARS:
+                chunks.append([])
+                size = 0
+            chunks[-1].append(i)
+            size += len(text)
+        system = prompts.verify_system_prompt(self.config)
+
+        def run(ids: list[int]) -> tuple[dict[int, tuple[bool, str]], str | None]:
+            user = "\n\n".join(
+                [
+                    self._pr_block(pr),
+                    prompts.wrap("comments", "\n\n".join(items[i] for i in ids)),
+                    "Give a verdict for each comment above.",
+                ]
+            )
+            try:
+                raw = self.llm.complete_json(system, user, prompts.VERIFY_SCHEMA)
+            except LLMError as exc:
+                return {}, f"Could not double-check {len(ids)} comments, so they are all kept: {exc}"
+            out: dict[int, tuple[bool, str]] = {}
+            for v in raw.get("verdicts", []) or []:
+                if not isinstance(v, dict):
+                    continue
+                try:
+                    i = int(v.get("id"))
+                except (TypeError, ValueError):
+                    continue
+                if i in ids and v.get("keep") is False:
+                    out[i] = (False, str(v.get("reason", "")).strip()[:300])
+            return out, None
+
+        verdicts: dict[int, tuple[bool, str]] = {}
+        problems: list[str] = []
+        with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_BATCHES, len(chunks))) as pool:
+            for got, err in pool.map(run, chunks):
+                verdicts.update(got)
+                if err:
+                    problems.append(err)
+        kept = [f for i, f in enumerate(findings) if i not in verdicts]
+        dropped = [(f, verdicts[i][1]) for i, f in enumerate(findings) if i in verdicts]
+        return kept, dropped, problems
+
     # ------------------------------------------------------------------- main
     def summarize(self, pr: PRInfo, files: list[FilePatch]) -> Summary:
         if self.llm is None:
@@ -442,6 +526,26 @@ class Reviewer:
                     result.file_summaries.update(sums)
                     if err:
                         result.errors.append(err)
+
+        # A second look: drop model comments the code does not back up. Scanner and secret
+        # findings are exact matches and are not re-checked.
+        if (model_inline or findings_outside) and self.config.reviews["verify_findings"]:
+            # Only check what would be posted: not comments under the severity floor or
+            # ones already posted on an earlier commit.
+            floor_rank = severity_rank(self.config.min_severity)
+            posted = set(existing_fingerprints or ())
+            check = [
+                f for f in model_inline + findings_outside
+                if severity_rank(f.severity) <= floor_rank and f.fingerprint() not in posted
+            ]
+            kept, dropped, problems = self.verify(pr, check, selected)
+            gone = {id(f) for f, _ in dropped}
+            model_inline = [f for f in model_inline if id(f) not in gone]
+            findings_outside = [f for f in findings_outside if id(f) not in gone]
+            result.dropped = dropped
+            result.errors.extend(problems)
+            if check:
+                log.info("double-check kept %d of %d comments", len(kept), len(check))
 
         # A model comment on the same line explains the issue in context; prefer it.
         for rf in rule_findings:

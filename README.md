@@ -93,7 +93,7 @@ Every key is described in [docs/configuration.md](docs/configuration.md). Run `s
 
 ## Models and cost
 
-Sam uses Claude Opus 5.5 at high effort by default, through the official Anthropic SDK, billed to your Claude Console organization. You can switch to another Claude model, use Claude through Amazon Bedrock, or point Sam at any OpenAI-compatible endpoint. A typical pull request is one to a few model calls; large pull requests are split into batches. Lower `model.effort` or pick a smaller model in `.sam.yaml` to spend less.
+Sam uses Claude Opus 5.5 at high effort by default, through the official Anthropic SDK, billed to your Claude Console organization. You can switch to another Claude model, use Claude through Amazon Bedrock, or point Sam at any OpenAI-compatible endpoint. A typical pull request is one to a few model calls, plus one small call to double-check the comments before they're posted; large pull requests are split into batches. Lower `model.effort` or pick a smaller model in `.sam.yaml` to spend less.
 
 When Claude declines a request on safety grounds, Sam retries it on another Claude model automatically (`model.fallbacks`, Anthropic API only).
 
