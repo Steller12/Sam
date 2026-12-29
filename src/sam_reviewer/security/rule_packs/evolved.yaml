@@ -3,4 +3,186 @@
 # on known-good code before it was added. They start at confidence "medium", so
 # the model checks every hit before Sam comments. See docs/evolving.md.
 # Format: see src/sam_reviewer/security/packs.py.
-rules: []
+rules:
+- id: code-regex-adjacent-optional-digits
+  origin: GHSA-h84h-g58v-xg2h
+  title: Regex has two digit runs that can split the same input
+  severity: minor
+  cwe: CWE-1333
+  files:
+  - javascript
+  - typescript
+  - python
+  - php
+  - ruby
+  - java
+  - go
+  pattern: \\d\*\\?\.\?\(?\\d\*
+  ignore_case: false
+  risk: Two runs like \d*\.?\d* can divide one long string of digits in many ways, so a failed match backtracks for a long time.
+  fix: Make the dot required between the runs, or use one run like \d+(\.\d+)?.
+  bad:
+  - file: a.php
+    line: if (preg_match('/^[+-]?\d*\.?(\d*)$/', $value, $m))
+  - file: a.js
+    line: const NUM = /^\d*\.?\d*$/
+  good:
+  - file: a.js
+    line: const NUM = /^\d+(\.\d+)?$/
+  - file: a.php
+    line: preg_match('/^\d+\.\d+$/', $v)
+  - file: a.py
+    line: x = 1
+  confidence: medium
+- id: code-regex-any-then-space-run
+  origin: GHSA-4ffr-jq9g-5ffx
+  title: Regex lets two runs match the same spaces
+  severity: minor
+  cwe: CWE-1333
+  files:
+  - javascript
+  - typescript
+  - python
+  - php
+  - ruby
+  - java
+  - go
+  pattern: \[\^\\n\]\*\\s[+*]|\\s[+*]\[\^\\n\]\*|\.\*\\s\+\.\*\\s\+
+  ignore_case: false
+  risk: A run like [^\n]* can also match spaces, so with \s+ next to it a long line of spaces is split in many ways and the match backtracks for a long time.
+  fix: Make the runs exclusive, for example [^\n\s]* before \s+, or match with a simple string search.
+  bad:
+  - file: a.js
+    line: if (/[ -]AUTH(?:(\s+|=)[^\n]*\s+|\s+|=)PLAIN/i.test(str)) {
+  - file: a.py
+    line: m = re.match(r'(\w+)[^\n]*\s+end', s)
+  good:
+  - file: a.js
+    line: if (/[ -]AUTH[ =][^\n]*PLAIN/i.test(str)) {
+  - file: a.py
+    line: m = re.match(r'\w+\s+end', s)
+  - file: a.js
+    line: const x = 1
+  confidence: medium
+- id: code-split-regex-space-both-sides
+  origin: GHSA-ccrj-gw8r-854m
+  title: Split pattern with optional spaces on both sides
+  severity: minor
+  cwe: CWE-1333
+  files:
+  - java
+  - javascript
+  - typescript
+  - python
+  - go
+  pattern: '[''"]\[ \\t\]\*[''"]\s*\+\s*\w+\s*\+\s*[''"]\[ \\t\]\*[''"]|\\s\*,\\s\*[''"]\s*\)'
+  ignore_case: false
+  risk: Splitting on a pattern like [ \t]*,[ \t]* tries every start position in a long run of spaces, so a crafted header takes quadratic time.
+  fix: Split on the plain delimiter and trim each part, and cap the input length first.
+  bad:
+  - file: A.java
+    line: Pattern.compile("[ \t]*" + TRACESTATE_ENTRY_DELIMITER + "[ \t]*");
+  good:
+  - file: A.java
+    line: Pattern.compile(",");
+  - file: a.js
+    line: parts = s.split(',').map(p => p.trim())
+  - file: A.java
+    line: String x = "a";
+  confidence: medium
+- id: js-set-href-from-variable
+  origin: GHSA-6hgp-fmhr-mrg4
+  title: Link or source set from a value without checking the scheme
+  severity: minor
+  cwe: CWE-79
+  files:
+  - javascript
+  - typescript
+  pattern: \.setAttribute\(\s*['"](?:href|src|action|formaction|xlink:href)['"]\s*,\s*(?!['"`])[\w.$\[\]]+\s*(?:\|\||\))
+  unless: sanitiz|safeUrl|isSafe|escape
+  ignore_case: false
+  risk: 'A javascript: URL in the value runs script when the link is clicked or loaded.'
+  fix: Allow only http, https and relative URLs before setting the attribute.
+  bad:
+  - file: a.js
+    line: this.textElement.setAttribute('href', href || '');
+  - file: a.ts
+    line: el.setAttribute("src", options.url);
+  good:
+  - file: a.js
+    line: el.setAttribute('href', '#top');
+  - file: a.js
+    line: el.setAttribute('href', sanitizeUrl(href));
+  - file: a.js
+    line: el.setAttribute('class', name);
+  confidence: medium
+- id: js-html-attribute-template-unescaped
+  origin: GHSA-3cgg-c5pp-57h6
+  title: HTML attribute built from a template value without escaping
+  severity: minor
+  cwe: CWE-79
+  files:
+  - javascript
+  - typescript
+  pattern: '`[^`\n]*<[a-z][^`\n]*\b(?:style|href|src|title|alt|class)="\$\{(?!\s*(?:escape|esc|encode|sanitize|html)\w*\()'
+  ignore_case: true
+  risk: A value with a double quote ends the attribute and can add an event handler that runs script.
+  fix: Escape the value for an HTML attribute, or build the element with the DOM and set the attribute.
+  bad:
+  - file: a.ts
+    line: if (css) html = `<span style="${css}">${html}</span>`;
+  - file: a.js
+    line: out += `<a href="${link}">x</a>`
+  good:
+  - file: a.js
+    line: out += `<a href="${escapeHtml(link)}">x</a>`
+  - file: a.js
+    line: const s = `hello ${name}`
+  - file: a.js
+    line: el.style.color = c
+  confidence: medium
+- id: php-webhook-body-without-signature
+  origin: GHSA-v7c9-gjc9-fv7g
+  title: Webhook body used without checking its signature
+  severity: major
+  cwe: CWE-347
+  files:
+  - php
+  pattern: return\s+json_decode\(\s*(?:request\(\)->getContent\(\)|\$request->getContent\(\)|file_get_contents\(['"]php://input['"]\))
+  ignore_case: false
+  risk: When no signing secret is set the payload is trusted as is, so anyone can send a fake payment event.
+  fix: Refuse the webhook when the secret is missing and always verify the signature.
+  bad:
+  - file: a.php
+    line: '            return json_decode(request()->getContent(), true);'
+  good:
+  - file: a.php
+    line: $event = Webhook::constructEvent(request()->getContent(), $sig, $secret);
+  - file: a.php
+    line: $data = json_encode($x);
+  - file: a.php
+    line: return $x;
+  confidence: medium
+- id: js-template-name-to-path
+  origin: GHSA-mf59-3w52-vvfv
+  title: File path built from a name and an extension without a folder check
+  severity: major
+  cwe: CWE-22
+  files:
+  - javascript
+  - typescript
+  pattern: path\.(?:resolve|join)\([^)\n]*,\s*(?:template|name|file|page|view|theme|lang|locale)\w*\s*\+\s*['"]\.\w{2,6}['"]\s*\)
+  ignore_case: true
+  risk: A name like ../../secret reaches files outside the folder.
+  fix: Check that the resolved path is still inside the folder, or allow only known names.
+  bad:
+  - file: a.ts
+    line: const customTemplatePath = path.resolve(env['EXTENSIONS_PATH'], 'templates', template + '.liquid');
+  good:
+  - file: a.ts
+    line: const p = path.resolve(dir, 'index.liquid');
+  - file: a.ts
+    line: const p = path.join(dir, file);
+  - file: a.ts
+    line: const x = name + '.txt';
+  confidence: medium
