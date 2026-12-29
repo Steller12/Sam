@@ -168,6 +168,7 @@ def summary_comment(
     result: ReviewResult | None = None,
     note: str = "",
     previous_body: str | None = None,
+    learned: str = "",
 ) -> str:
     parts = [SUMMARY_MARKER, "## Sam review"]
     if state.paused:
@@ -198,6 +199,8 @@ def summary_comment(
         if result.errors:
             status.append("- Problems:\n" + "\n".join(f"  - {e}" for e in result.errors))
         parts.append("<details>\n<summary>Review status</summary>\n\n" + "\n".join(status) + "\n\n</details>")
+    if learned:
+        parts.append("<details>\n<summary>What Sam learned from your team</summary>\n\n" + learned + "\n\n</details>")
     parts.append("<details>\n<summary>Commands</summary>\n\n" + commands_help(config) + "\n\n</details>")
     parts.append(state.to_marker())
     return "\n\n".join(parts)

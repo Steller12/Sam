@@ -1,0 +1,6 @@
+# Rules that `sam evolve` adds on its own from new security advisories.
+# Each one passed its own sample lines, Sam's test suite and a false-alarm check
+# on known-good code before it was added. They start at confidence "medium", so
+# the model checks every hit before Sam comments. See docs/evolving.md.
+# Format: see src/sam_reviewer/security/packs.py.
+rules: []

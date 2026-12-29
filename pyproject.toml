@@ -27,7 +27,7 @@ sam = "sam_reviewer.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sam_reviewer = ["py.typed", "example_config.yaml"]
+sam_reviewer = ["py.typed", "example_config.yaml", "security/rule_packs/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

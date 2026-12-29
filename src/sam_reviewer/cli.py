@@ -184,6 +184,40 @@ def cmd_feedback(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_learn(args: argparse.Namespace) -> int:
+    from . import learning
+    from .github.client import GitHubClient
+
+    repo = args.repo or os.environ.get("GITHUB_REPOSITORY", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or ""):
+        print("sam learn: give the repository as --repo OWNER/REPO.", file=sys.stderr)
+        return 2
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        print("sam learn: set GITHUB_TOKEN or GH_TOKEN to a token that can read the repository.", file=sys.stderr)
+        return 2
+    try:
+        config = _load_config(args.config, os.getcwd())
+    except ConfigError as exc:
+        print(f"sam learn: {exc}", file=sys.stderr)
+        return 2
+    gh = GitHubClient(token, repo, api_url=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    if args.show:
+        mem, _ = learning.load_memory(gh)
+    else:
+        mem, notes = learning.refresh(gh, config, force=True, save=not args.dry_run)
+        for n in notes:
+            print(f"sam learn: {n}", file=sys.stderr)
+    text = learning.describe(mem) or "Sam hasn't learned anything from this repository's feedback yet."
+    print(text)
+    history = mem.data.get("history") or []
+    if history:
+        print("\nRecent changes:")
+        for h in history[-10:]:
+            print(f"- {h.get('at', '')[:10]}: {h.get('change', '')}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sam", description="Sam, an AI code reviewer.")
     p.add_argument("--verbose", action="store_true", help="print debug logs")
@@ -235,6 +269,12 @@ def build_parser() -> argparse.ArgumentParser:
     fb.add_argument("--config", help="path to a .sam.yaml file, for a custom @ trigger")
     fb.add_argument("--trigger", help="the @ name Sam answers to (default: from the config, else @sam)")
 
+    lp = sub.add_parser("learn", help="learn from the team's feedback now and show what Sam has learned")
+    lp.add_argument("--repo", help="OWNER/REPO (default: GITHUB_REPOSITORY)")
+    lp.add_argument("--config", help="path to a .sam.yaml file")
+    lp.add_argument("--dry-run", action="store_true", help="learn but don't save Sam's memory")
+    lp.add_argument("--show", action="store_true", help="only show what is stored, don't learn")
+
     sub.add_parser("version", help="print the version")
     return p
 
@@ -254,6 +294,8 @@ def main(argv: list[str] | None = None, provider_factory: Callable[[Config], LLM
         return cmd_config(args)
     if args.command == "feedback":
         return cmd_feedback(args)
+    if args.command == "learn":
+        return cmd_learn(args)
     if args.command == "version":
         print(__version__)
         return 0

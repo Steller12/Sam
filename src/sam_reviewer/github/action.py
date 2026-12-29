@@ -9,11 +9,12 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from .. import commands, prompts, render
+from .. import commands, learning, prompts, render
 from ..config import Config, ConfigError, load_config_text
 from ..diff import FilePatch, attach_full_text, file_patch_from_github
 from ..filters import is_path_included
 from ..llm import LLMError, LLMProvider, make_provider
+from ..memory import Memory
 from ..render import State
 from ..review import Finding, PRInfo, Reviewer, ReviewResult
 from ..security.flow import wants_full_text
@@ -47,6 +48,7 @@ class ActionRunner:
         self.config_note = ""
         self._llm: LLMProvider | None = None
         self.actions: list[str] = []  # What this run did, for logs and tests.
+        self.memory: Memory = Memory.empty()
 
     # ----------------------------------------------------------------- helpers
     @property
@@ -78,6 +80,16 @@ class ActionRunner:
             )
             self._note(f"config error: {exc}")
 
+    def load_config_default_branch(self) -> None:
+        repo = self.event.get("repository") or {}
+        branch = repo.get("default_branch")
+        if not branch:
+            try:
+                branch = self.gh.get(f"/repos/{self.gh.repo}").get("default_branch", "main")
+            except GitHubError:
+                branch = "main"
+        self.load_config(branch)
+
     def load_guidelines(self, base_sha: str) -> str:
         k = self.config.knowledge
         limit = k["max_guideline_chars"]
@@ -99,6 +111,17 @@ class ActionRunner:
             if used >= limit:
                 break
         return "\n\n".join(out)
+
+    def refresh_memory(self, *, force: bool = False) -> Memory:
+        """What Sam has learned from the team, learning again when it is due."""
+        if not self.config.learning["enabled"]:
+            self.memory = Memory.empty()
+            return self.memory
+        mem, notes = learning.refresh(self.gh, self.config, force=force, save=not self.dry_run)
+        for n in notes:
+            self._note(n)
+        self.memory = mem
+        return mem
 
     MAX_FULL_FILES = 40
     MAX_FULL_BYTES = 300_000
@@ -173,6 +196,11 @@ class ActionRunner:
             return self.handle_issue_comment()
         if self.event_name == "pull_request_review_comment":
             return self.handle_review_comment()
+        if self.event_name == "schedule":
+            # A scheduled run only learns from the team's feedback; it reviews nothing.
+            self.load_config_default_branch()
+            self.refresh_memory(force=True)
+            return 0
         if self.event_name == "workflow_dispatch":
             number = os.environ.get("SAM_PR_NUMBER") or (self.event.get("inputs") or {}).get("pr_number")
             if not number or not str(number).isdigit():
@@ -283,7 +311,8 @@ class ActionRunner:
                     self._note(f"compare failed ({exc.status}); doing a full review")
 
         self._attach_full_text(files_to_review, head_sha)
-        reviewer = Reviewer(self.config, self.llm, self.load_guidelines(pr["base"]["sha"]))
+        memory = self.refresh_memory() if review else self.memory
+        reviewer = Reviewer(self.config, self.llm, self.load_guidelines(pr["base"]["sha"]), memory)
         result = reviewer.review(
             self.pr_info(pr),
             files_to_review,
@@ -319,6 +348,7 @@ class ActionRunner:
             result=result if review else None,
             note=self.config_note,
             previous_body=previous,
+            learned=learning.describe(self.memory),
         )
         self._write_summary(number, summary_comment, body)
 

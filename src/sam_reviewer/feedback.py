@@ -72,6 +72,10 @@ class MissedReport:
     path: str = ""
     line: int | None = None
     commit: str = ""
+    association: str = ""  # the author's GitHub association with the repository (OWNER, MEMBER, ...)
+
+
+TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 
 
 @dataclass
@@ -80,6 +84,8 @@ class FeedbackReport:
     since: str
     comments: list[SamComment]
     missed: list[MissedReport]
+    # People who commented in the window as an owner, member or collaborator.
+    team: list[str] = field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -197,13 +203,18 @@ def collect(gh: GitHubClient, *, days: int = 30, trigger: str = "@sam", now: dat
             continue
         root = c.get("in_reply_to_id")
         if root in sam:
-            sam[root].replies.append({"author": (c.get("user") or {}).get("login", ""), "body": _clean_reply(body)})
+            sam[root].replies.append({
+                "author": (c.get("user") or {}).get("login", ""),
+                "body": _clean_reply(body),
+                "association": c.get("author_association", ""),
+            })
         cmd = commands.parse(body, trigger)
         if cmd and cmd.name == "missed" and (c.get("created_at") or "") >= since:
             missed.append(MissedReport(
                 pr=_pr_number(c), url=c.get("html_url", ""), author=(c.get("user") or {}).get("login", ""),
                 note=cmd.argument, created_at=c.get("created_at", ""), path=c.get("path", ""),
                 line=c.get("original_line") or c.get("line"), commit=c.get("original_commit_id") or "",
+                association=c.get("author_association", ""),
             ))
     for c in issue_comments:
         if _is_bot(c.get("user")) or (c.get("created_at") or "") < since:
@@ -213,12 +224,18 @@ def collect(gh: GitHubClient, *, days: int = 30, trigger: str = "@sam", now: dat
             missed.append(MissedReport(
                 pr=_pr_number(c), url=c.get("html_url", ""), author=(c.get("user") or {}).get("login", ""),
                 note=cmd.argument, created_at=c.get("created_at", ""),
+                association=c.get("author_association", ""),
             ))
 
+    team = sorted({
+        (c.get("user") or {}).get("login", "")
+        for c in [*review_comments, *issue_comments]
+        if c.get("author_association") in TRUSTED and not _is_bot(c.get("user"))
+    } - {""})
     comments = sorted(sam.values(), key=lambda s: s.created_at)
     for s in comments:
         s.verdict = verdict(s)
-    return FeedbackReport(repo=gh.repo, since=since[:10], comments=comments, missed=missed)
+    return FeedbackReport(repo=gh.repo, since=since[:10], comments=comments, missed=missed, team=team)
 
 
 def _rate(n: int, d: int) -> str:

@@ -293,3 +293,33 @@ def test_missed_report_in_a_review_thread(fake_github):
     runner.run()
     assert llm.calls == []
     assert fake_github.review_comments[-1]["in_reply_to_id"] == 778
+
+
+def test_scheduled_run_only_learns_and_reviews_nothing(fake_github):
+    runner, llm = make_runner(fake_github, "schedule", {"schedule": "0 3 * * *"})
+    assert runner.run() == 0
+    assert llm.calls == [] and fake_github.reviews == [] and fake_github.issue_comments == []
+    # It read the team's comments and tried to save its memory.
+    assert ("GET", "/repos/o/r/pulls/comments") in fake_github.requests
+
+
+def test_review_still_runs_when_memory_cannot_be_saved(fake_github):
+    fake_github.add_pr()
+    runner, _ = make_runner(fake_github, "pull_request", pr_event(), review_llm())
+    assert runner.run() == 0
+    assert len(fake_github.reviews) == 1
+
+
+def test_review_uses_what_sam_learned(fake_github):
+    fake_github.add_pr()
+    memory = {
+        "version": 1, "updated_at": "2099-01-01T00:00:00Z",
+        "lessons": [{"kind": "missed", "text": "Watch for unclosed files in loaders", "url": "u", "at": "x"}],
+        "turned_off": [{"rule": "py-shell-true", "path": ""}],
+    }
+    fake_github.contents[("memory.json", "sam-memory")] = json.dumps(memory)
+    runner, llm = make_runner(fake_github, "pull_request", pr_event(), review_llm())
+    runner.run()
+    assert "Watch for unclosed files in loaders" in llm.calls[0]["user"]
+    [summary] = fake_github.summary_comments()
+    assert "What Sam learned from your team" in summary["body"] and "py-shell-true" in summary["body"]

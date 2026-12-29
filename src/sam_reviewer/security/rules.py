@@ -79,6 +79,7 @@ class Rule:
     near_unless: re.Pattern[str] | None = None
     bad: tuple[tuple[str, str], ...] = ()  # (filename, line) that must match
     good: tuple[tuple[str, str], ...] = ()  # (filename, line) that must not match
+    origin: str = ""  # where a rule from a rule pack came from, e.g. an advisory ID
 
     def applies_to(self, path: str) -> bool:
         if any(glob_match(p, path) for p in self.exclude_files):
@@ -782,6 +783,11 @@ RULES: list[Rule] = [
     ),
 ]
 
+# Rules that live in YAML rule packs (security/rule_packs/*.yaml), such as the
+# ones `sam evolve` drafts from new advisories. Loaded after the built-in list.
+from .packs import bundled_rules  (needs Rule, defined above)
+
+RULES.extend(bundled_rules(RULES))
 RULES_BY_ID = {r.id: r for r in RULES}
 MAX_HITS_PER_RULE_PER_FILE = 3
 

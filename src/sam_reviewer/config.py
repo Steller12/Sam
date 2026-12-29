@@ -135,6 +135,14 @@ DEFAULTS: dict[str, Any] = {
         "trigger": "@sam",
         "allow_non_members": False,
     },
+    # Sam learns from the team's reactions and replies on its own (see learning.py).
+    "learning": {
+        "enabled": True,
+        "days": 90,  # how far back feedback counts
+        "min_wrong": 3,  # wrong marks before a check is turned off
+        "refresh_hours": 12,  # learn again at most this often
+        "keep_rules": [],  # checks that are never turned off
+    },
 }
 
 
@@ -186,6 +194,10 @@ class Config:
     @property
     def chat(self) -> dict[str, Any]:
         return self.raw["chat"]
+
+    @property
+    def learning(self) -> dict[str, Any]:
+        return self.raw["learning"]
 
     @property
     def knowledge(self) -> dict[str, Any]:
@@ -305,6 +317,16 @@ def validate(raw: dict[str, Any]) -> None:
     if not c["trigger"].startswith("@") or len(c["trigger"]) < 2:
         raise ConfigError("chat.trigger must start with @, for example @sam")
     _check_type(c["allow_non_members"], bool, "chat.allow_non_members")
+
+    lr = raw["learning"]
+    _check_type(lr["enabled"], bool, "learning.enabled")
+    for key in ("days", "min_wrong", "refresh_hours"):
+        _check_type(lr[key], int, f"learning.{key}")
+        if lr[key] <= 0:
+            raise ConfigError(f"learning.{key} must be greater than 0")
+    _check_type(lr["keep_rules"], list, "learning.keep_rules")
+    for i, item in enumerate(lr["keep_rules"]):
+        _check_type(item, str, f"learning.keep_rules[{i}]")
 
 
 def load_config_text(text: str | None) -> Config:
